@@ -58,6 +58,14 @@ struct KuriApp: App {
             CommandGroup(replacing: .appInfo) {
                 Button("About Kuri") { AboutPanel.show() }
             }
+            // Kuri › Reload Settings (⇧⌘R): reads config.json and mcp.json
+            // again and asks providers what they serve, for an edit the
+            // folder watch missed or a model pulled since.
+            CommandGroup(after: .appSettings) {
+                Button("Reload Settings") { Task { await model.reloadSettings() } }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(model.phase.isReady == false)
+            }
             // File › New Chat: the main window has a single chat page, so
             // this takes the place of New Window.
             CommandGroup(replacing: .newItem) {

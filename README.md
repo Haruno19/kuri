@@ -143,7 +143,7 @@ Policies (`allow`, `ask`, `deny`) can be set per tool in `config.json` and per M
 
 Providers are declared in `~/.config/kuri/config.json`; their API keys live in the Keychain. Starting from a Claude API key:
 
-1. **Declare the provider.** Settings › General › Open config.json, and add it under `providers` (Kuri reloads the file when you save it):
+1. **Declare the provider.** Settings › General › Open config.json, and add it under `providers` (Kuri reloads the file when you save it, and Kuri › Reload Settings, ⇧⌘R, reloads it anyway):
 
    ```json5
    anthropic: { format: "anthropic-messages" },

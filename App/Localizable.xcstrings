@@ -2152,6 +2152,16 @@
         }
       }
     },
+    "Reload Settings" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricarica impostazioni"
+          }
+        }
+      }
+    },
     "Remove" : {
       "localizations" : {
         "it" : {

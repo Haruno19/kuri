@@ -476,6 +476,12 @@ final class AppModel {
         await attempt("Couldn't save the API key") { try await $0.setAPIKey(key, provider: provider) }
     }
 
+    /// The engine answers with `.configReloaded`, or `.configFailed` and
+    /// the problem it found.
+    func reloadSettings() async {
+        await engine?.reloadConfig()
+    }
+
     func setGenerateTitles(_ enabled: Bool) async {
         await attempt("Couldn't change the setting") { try await $0.setGenerateTitles(enabled) }
     }
