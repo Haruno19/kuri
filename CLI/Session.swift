@@ -28,6 +28,11 @@ final class Session {
     static let outputLines = 8
     /// How much of a tool call's arguments an approval shows.
     static let argumentsShown = 240
+    /// How many conversations `/chat` lists, most recent first.
+    static let chatRows = 15
+    static let chatUsage = "Usage: /chat [ls], /chat open <id>, /chat delete <id>"
+    /// How often typing `/model` asks the providers again what they serve.
+    static let modelsAskedEvery: Duration = .seconds(10)
 
     private let engine: Engine
     private let invocation: Invocation
@@ -77,6 +82,16 @@ final class Session {
     private var request: InputRequest?
     private var answers: [String: String] = [:]
     private var questionIndex = 0
+    /// The conversation `/chat delete` asks about, until it's answered.
+    private var deleting: Conversation?
+
+    /// What suggestions are made from, kept up to date by engine events:
+    /// the line editor asks on every key and can't wait for the store.
+    private var recentConversations: [Conversation] = []
+    private var knownModels: [ModelRef] = []
+    private var defaultModel: ModelRef?
+    /// When typing `/model` last asked the providers what they serve.
+    private var modelsAsked: ContinuousClock.Instant?
 
     init(engine: Engine, invocation: Invocation, prompt: String?) {
         self.engine = engine
@@ -114,7 +129,11 @@ final class Session {
             await showHeader(lastExchange: true)
             if typing, answer.isTerminal {
                 _ = TerminalInput.original
-                editor = LineEditor(stream: answer, commands: Set(Self.commands.map(\.0) + ["/help", "/quit"]))
+                let editor = LineEditor(stream: answer, commands: Set(Self.commands.map(\.0) + ["/help", "/quit"]))
+                editor.suggester = { [unowned self] line in self.suggestions(for: line) }
+                self.editor = editor
+                await refreshConversations()
+                await refreshModels()
             }
             let reader = InputReader()
             self.reader = reader
@@ -263,6 +282,7 @@ final class Session {
             case .endOfInput: await handle(.endOfInput)
             }
         case .endOfInput:
+            deleting = nil
             if let asked = request {
                 // Quitting declines the question, so the turn can end.
                 request = nil
@@ -298,7 +318,12 @@ final class Session {
     }
 
     private func interrupt() async {
-        if running, let id = conversation?.id {
+        if deleting != nil {
+            deleting = nil
+            answer.endLine()
+            note("Kept.")
+            showPrompt()
+        } else if running, let id = conversation?.id {
             if stopping {
                 // A second Ctrl-C while the first is still stopping: leave now.
                 exitCode = 130
@@ -323,6 +348,16 @@ final class Session {
             return
         }
         let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let asked = deleting {
+            deleting = nil
+            if Self.isYes(text) {
+                do { try await delete(asked) } catch { failure(error) }
+            } else {
+                note("Kept.")
+            }
+            showPrompt()
+            return
+        }
         guard !text.isEmpty else {
             showPrompt()
             return
@@ -370,6 +405,13 @@ final class Session {
 
     private func handle(_ event: EngineEvent) async {
         let ours = conversation?.id
+        if editor != nil {
+            switch event {
+            case .conversationUpdated, .conversationDeleted, .turnStarted, .turnFinished: await refreshConversations()
+            case .configReloaded: await refreshModels()
+            default: break
+            }
+        }
         switch event {
         case .conversationUpdated(let updated) where updated.id == ours:
             conversation = updated
@@ -590,7 +632,7 @@ final class Session {
         switch asked.kind {
         case .approval:
             request = nil
-            await engine.respond(to: asked.id, with: .approved(["y", "yes"].contains(text.lowercased())))
+            await engine.respond(to: asked.id, with: .approved(Self.isYes(text)))
         case .clarify(let clarify):
             let question = clarify.questions[questionIndex]
             answers[question.id] = Self.choice(text, from: question.options)
@@ -652,6 +694,10 @@ final class Session {
         return "\(Self.toolName(approval.tool)) \(arguments)"
     }
 
+    static func isYes(_ text: String) -> Bool {
+        ["y", "yes"].contains(text.lowercased())
+    }
+
     /// An option's number picks it; anything else is the answer as written.
     private static func choice(_ text: String, from options: [String]?) -> String {
         if let options, let number = Int(text), options.indices.contains(number - 1) { return options[number - 1] }
@@ -668,6 +714,7 @@ final class Session {
 
     /// Name, arguments, what it does: as `/help` lists them.
     static let commands = [
+        ("/chat", "[ls|open|delete <id>]", "list the conversations, or open or delete one"),
         ("/model", "[provider/model]", "show the models, or switch to one"),
         ("/folders", "[add|remove <path>]", "show the attached folders, or change them"),
         ("/context", "", "show what fills the context window"),
@@ -715,6 +762,8 @@ final class Session {
                 }
                 conversation = nil
                 note("New conversation.")
+            case "/chat":
+                try await chat(argument)
             case "/model":
                 try await model(argument)
             case "/context":
@@ -763,6 +812,105 @@ final class Session {
             newModel = model
         }
         note("Model: \(model)")
+    }
+
+    /// Lists the conversations, or opens or deletes one, by the start of
+    /// its id as `-r` takes them.
+    private func chat(_ argument: String?) async throws {
+        let words = (argument ?? "").split(separator: " ").map(String.init)
+        guard words.count <= 2 else { throw UsageError(message: Self.chatUsage) }
+        switch (words.first ?? "ls", words.count == 2 ? words[1].lowercased() : nil) {
+        case ("ls", nil):
+            try await listChats()
+        case ("open", let prefix?):
+            guard !running else { throw UsageError(message: "Stop this turn first (Ctrl-C).") }
+            conversation = try await Conversations.find(prefix, in: engine)
+            newModel = nil
+            newFolders = []
+            notes = []
+            queued = 0
+            await showHeader(lastExchange: true)
+        case ("delete", let prefix?):
+            let found = try await Conversations.find(prefix, in: engine)
+            if running, found.id == conversation?.id { throw UsageError(message: "Stop this turn first (Ctrl-C).") }
+            begin(.activity, on: answer)
+            answer.line(answer.style("?", .yellow) + " Delete “\(Conversations.title(of: found))”? It can't be undone. "
+                        + answer.style("[y/N]", .dim))
+            deleting = found
+            listenForAnswer()
+        default:
+            throw UsageError(message: Self.chatUsage)
+        }
+    }
+
+    /// The most recent conversations, the open one marked: the start of its
+    /// id, its title, when it was last active and its folders.
+    private func listChats() async throws {
+        let all = try await Conversations.recent(in: engine)
+        begin(.activity, on: answer)
+        guard !all.isEmpty else {
+            answer.line("No conversations yet.")
+            return
+        }
+        for listed in all.prefix(Self.chatRows) {
+            let open = listed.id == conversation?.id
+            let folders = try await engine.folders(of: listed.id).map { Folders.display($0.path) }
+            let details = [Conversations.ago(listed.updatedAt)] + folders
+            let title = Conversations.title(of: listed)
+            answer.line((open ? answer.style("●", .accent) : " ") + " "
+                        + answer.style(Conversations.shortID(of: listed), .dim) + "  "
+                        + (open ? answer.style(title, .bold) : title)
+                        + answer.style("  " + details.joined(separator: " · "), .dim))
+        }
+        if all.count > Self.chatRows {
+            answer.line(answer.style("  … and \(all.count - Self.chatRows) older", .dim))
+        }
+    }
+
+    /// Deletes a conversation; the open one leaves a new one in its place,
+    /// with its folders and model, as `/new` does.
+    private func delete(_ deleted: Conversation) async throws {
+        let open = deleted.id == conversation?.id
+        let folders = try await engine.folders(of: deleted.id)
+        try await engine.delete(deleted.id)
+        if open {
+            conversation = nil
+            newFolders = folders
+            newModel = deleted.model
+        }
+        note("Deleted “\(Conversations.title(of: deleted))”.")
+    }
+
+    // MARK: Suggestions
+
+    /// Conversations after `/chat open` and `/chat delete`, models after
+    /// `/model`, from what the session holds.
+    private func suggestions(for line: String) -> [LineEditor.Suggestion] {
+        if line.hasPrefix("/model ") {
+            askForModels()
+            return Suggestions.model(line, among: knownModels, default: defaultModel)
+        }
+        return Suggestions.chat(line, among: recentConversations)
+    }
+
+    private func refreshConversations() async {
+        recentConversations = (try? await Conversations.recent(in: engine)) ?? recentConversations
+    }
+
+    private func refreshModels() async {
+        knownModels = await engine.models
+        defaultModel = await engine.config.defaultModel
+    }
+
+    /// Providers can serve a model that wasn't there when the session
+    /// started (one just pulled): typing `/model` asks them again, in the
+    /// background. What they serve arrives as `.configReloaded`.
+    private func askForModels() {
+        let now = ContinuousClock.now
+        if let modelsAsked, now - modelsAsked < Self.modelsAskedEvery { return }
+        modelsAsked = now
+        let engine = engine
+        Task { await engine.refreshModels() }
     }
 
     private func folders(_ argument: String?) async throws {
@@ -939,7 +1087,7 @@ final class Session {
 
     private func showPrompt() {
         // During a turn its end shows the prompt.
-        guard !oneTurn, typing, !done, !running else { return }
+        guard !oneTurn, typing, !done, !running, deleting == nil else { return }
         answer.blankLine()
         lastBlock = nil
         listen(LineEditor.Prompt(text: "› ", styled: answer.style("›", .bold) + " "), commands: true)
@@ -963,9 +1111,9 @@ final class Session {
     }
 
     private func farewell() {
-        guard !oneTurn, answer.isTerminal, let id = conversation?.id else { return }
+        guard !oneTurn, answer.isTerminal, let conversation else { return }
         answer.blankLine()
-        answer.line(answer.style("Resume with kuri -r \(id.uuidString.lowercased().prefix(8))", .dim))
+        answer.line(answer.style("Resume with kuri -r \(Conversations.shortID(of: conversation))", .dim))
     }
 
     static func message(_ error: any Error) -> String {

@@ -81,14 +81,18 @@ enum Commands {
     }
 }
 
-/// Finding the conversation `-c` and `-r` mean.
+/// Finding the conversation `-c`, `-r` and `/chat` mean, and how one is named.
 enum Conversations {
     /// How many `-r` offers.
-    static let recent = 10
+    static let offered = 10
+
+    /// Most recently active first, archived ones left out.
+    static func recent(in engine: Engine) async throws -> [Conversation] {
+        try await engine.store.conversations().sorted { $0.updatedAt > $1.updatedAt }
+    }
 
     static func latest(attachedTo path: String, in engine: Engine) async throws -> Conversation? {
-        let all = try await engine.store.conversations().sorted { $0.updatedAt > $1.updatedAt }
-        for conversation in all where try await engine.folders(of: conversation.id).contains(where: { Folders.same($0.path, path) }) {
+        for conversation in try await recent(in: engine) where try await engine.folders(of: conversation.id).contains(where: { Folders.same($0.path, path) }) {
             return conversation
         }
         return nil
@@ -107,15 +111,13 @@ enum Conversations {
     /// Lists the recent conversations and reads a number; `nil` if none is chosen.
     static func pick(in engine: Engine) async throws -> Conversation? {
         let out = Stream.out
-        let all = try await engine.store.conversations().sorted { $0.updatedAt > $1.updatedAt }
+        let all = try await recent(in: engine)
         guard !all.isEmpty else { throw UsageError(message: "there are no conversations yet") }
-        let shown = Array(all.prefix(recent))
-        let ages = RelativeDateTimeFormatter()
+        let shown = Array(all.prefix(offered))
         for (index, conversation) in shown.enumerated() {
             let folders = try await engine.folders(of: conversation.id).map { Folders.display($0.path) }
-            let details = [ages.localizedString(for: conversation.updatedAt, relativeTo: .now)] + folders
-            out.line(out.style(String(format: "%2d", index + 1), .dim) + "  "
-                     + (conversation.title.isEmpty ? "Untitled" : conversation.title)
+            let details = [ago(conversation.updatedAt)] + folders
+            out.line(out.style(String(format: "%2d", index + 1), .dim) + "  " + title(of: conversation)
                      + out.style("  " + details.joined(separator: " · "), .dim))
         }
         out.write("Which one? " + out.style("(number, or Return to cancel)", .dim) + " ")
@@ -123,6 +125,65 @@ enum Conversations {
               shown.indices.contains(number - 1)
         else { return nil }
         return shown[number - 1]
+    }
+
+    static func title(of conversation: Conversation) -> String {
+        conversation.title.isEmpty ? "Untitled" : conversation.title
+    }
+
+    /// The start of its id that `-r` and `/chat` take: enough to tell
+    /// conversations apart.
+    static func shortID(of conversation: Conversation) -> String {
+        String(conversation.id.uuidString.lowercased().prefix(8))
+    }
+
+    private static let ages = RelativeDateTimeFormatter()
+
+    static func ago(_ date: Date) -> String {
+        ages.localizedString(for: date, relativeTo: .now)
+    }
+}
+
+/// What the line could become, offered under it as a command's argument
+/// is typed. The line editor asks on every key, so these answer from what
+/// the session already holds, never from the store or a provider.
+enum Suggestions {
+    /// While `/chat open` or `/chat delete` is typed: the conversations
+    /// whose id starts with what follows, or whose title has all its words,
+    /// most recent first. Each completes to the command with the id's start.
+    static func chat(_ line: String, among conversations: [Conversation]) -> [LineEditor.Suggestion] {
+        guard line.hasPrefix("/chat ") else { return [] }
+        let rest = line.dropFirst("/chat ".count)
+        guard let space = rest.firstIndex(of: " ") else { return [] }
+        let action = rest[..<space]
+        guard action == "open" || action == "delete" else { return [] }
+        let query = rest[space...].trimmingCharacters(in: .whitespaces).lowercased()
+        let words = query.split(separator: " ")
+        return conversations
+            .filter { conversation in
+                let title = conversation.title.lowercased()
+                return conversation.id.uuidString.lowercased().hasPrefix(query) || words.allSatisfy { title.contains($0) }
+            }
+            .prefix(LineEditor.suggestionsShown)
+            .map { conversation in
+                let id = Conversations.shortID(of: conversation)
+                return LineEditor.Suggestion(line: "/chat \(action) \(id)", title: Conversations.title(of: conversation),
+                                             detail: "\(id) · \(Conversations.ago(conversation.updatedAt))")
+            }
+    }
+
+    /// While `/model` is typed: the models whose name has every word that
+    /// follows, in the order `/model` lists them.
+    static func model(_ line: String, among models: [ModelRef], default defaultModel: ModelRef?) -> [LineEditor.Suggestion] {
+        guard line.hasPrefix("/model ") else { return [] }
+        let words = line.dropFirst("/model ".count).lowercased().split(separator: " ")
+        return models
+            .filter { model in words.allSatisfy { model.description.lowercased().contains($0) } }
+            .prefix(LineEditor.suggestionsShown)
+            .map { model in
+                LineEditor.Suggestion(line: "/model \(model)", title: model.description,
+                                      detail: model == defaultModel ? "default" : "")
+            }
     }
 }
 

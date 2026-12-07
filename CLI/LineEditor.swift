@@ -20,8 +20,18 @@ final class LineEditor {
         let styled: String
     }
 
+    /// Something the line could become, offered under it while typing:
+    /// the whole `line` it completes to, and how it's shown.
+    struct Suggestion: Equatable {
+        let line: String
+        let title: String
+        let detail: String
+    }
+
     /// How wide a tab is drawn: pasted code can hold them.
     static let tabWidth = 4
+    /// How many suggestions show under the line, at most.
+    static let suggestionsShown = 4
 
     private let stream: Stream
     /// The names that light up as commands while typed.
@@ -52,6 +62,14 @@ final class LineEditor {
     private var pasting = false
     private var afterCarriageReturn = false
 
+    /// Suggestions for what's typed so far at the prompt; none for most
+    /// lines. Asked on every key, so it answers from what it already has.
+    var suggester: ((String) -> [Suggestion])?
+    private var suggestions: [Suggestion] = []
+    private var selected = 0
+    /// The line a suggestion completed to: offering it again is noise.
+    private var accepted: String?
+
     init(stream: Stream, commands: Set<String>) {
         self.stream = stream
         self.commands = commands
@@ -71,6 +89,7 @@ final class LineEditor {
         cursorRow = 0
         historyIndex = history.count
         pasting = false
+        accepted = nil
         isActive = true
         hidden = false
         trailingNewlines = stream.trailingNewlines
@@ -96,6 +115,11 @@ final class LineEditor {
         // As far from the output as it was when it began.
         if trailingNewlines >= 2 { stream.blankLine() } else { stream.endLine() }
         trailingNewlines = stream.trailingNewlines
+        render()
+    }
+
+    /// Draws the line again, for suggestions whose sources changed.
+    func refresh() {
         render()
     }
 
@@ -185,7 +209,13 @@ final class LineEditor {
         }
         afterCarriageReturn = false
         switch byte {
-        case 0x0D:  // Return
+        case 0x0D:  // Return, with the highlighted suggestion if one shows
+            refreshSuggestions()
+            if suggestions.indices.contains(selected) {
+                text = Array(suggestions[selected].line)
+                cursor = text.count
+                suggestions = []
+            }
             let line = String(text)
             if usesHistory, !line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, history.last != line {
                 history.append(line)
@@ -218,6 +248,7 @@ final class LineEditor {
             text.removeSubrange(start..<cursor)
             cursor = start
         case 0x17: deleteWordBack()
+        case 0x09: accept()  // Tab
         default: break
         }
         return nil
@@ -228,8 +259,11 @@ final class LineEditor {
             if key == .pasteEnd { pasting = false }
             return nil
         }
+        // Keys typed in one burst arrive before the suggestions are drawn.
+        if [.right, .up, .down].contains(key) { refreshSuggestions() }
         switch key {
         case .left: cursor = max(0, cursor - 1)
+        case .right where cursor == text.count && !suggestions.isEmpty: accept()
         case .right: cursor = min(text.count, cursor + 1)
         case .wordLeft: cursor = wordStart(before: cursor)
         case .wordRight:
@@ -237,6 +271,8 @@ final class LineEditor {
             while cursor < text.count, isWord(text[cursor]) { cursor += 1 }
         case .home: cursor = lineStart
         case .end: cursor = lineEnd
+        case .up where !suggestions.isEmpty, .down where !suggestions.isEmpty:
+            selected = (selected + (key == .up ? suggestions.count - 1 : 1)) % suggestions.count
         case .up: moveVertically(-1)
         case .down: moveVertically(1)
         case .delete: if cursor < text.count { text.remove(at: cursor) }
@@ -298,6 +334,55 @@ final class LineEditor {
             text = target == history.count ? draft : Array(history[target])
             cursor = text.count
         }
+    }
+
+    // MARK: Suggestions
+
+    /// Completes the line to the highlighted suggestion.
+    private func accept() {
+        refreshSuggestions()
+        guard suggestions.indices.contains(selected) else { return }
+        text = Array(suggestions[selected].line)
+        cursor = text.count
+        accepted = suggestions[selected].line
+    }
+
+    /// Asks again for what the line could become: at the prompt, on one
+    /// line, with the cursor at its end. The highlight stays on the same
+    /// suggestion while it's still offered.
+    private func refreshSuggestions() {
+        let line = String(text)
+        var offered: [Suggestion] = []
+        if let suggester, styleCommands, cursor == text.count, !line.contains("\n"), line != accepted {
+            offered = Array(suggester(line).prefix(Self.suggestionsShown))
+        }
+        let highlighted = suggestions.indices.contains(selected) ? suggestions[selected].line : nil
+        selected = offered.firstIndex { $0.line == highlighted } ?? 0
+        suggestions = offered
+    }
+
+    /// A suggestion as a row under the line, cut to the window's width:
+    /// the detail goes first, then the title is shortened.
+    private func suggestionRow(for suggestion: Suggestion, highlighted: Bool, columns: Int) -> String {
+        let room = columns - 5
+        let detail = Self.width(of: suggestion.detail) + 2 + 8 <= room ? suggestion.detail : ""
+        let title = Self.truncate(suggestion.title, to: room - (detail.isEmpty ? 0 : Self.width(of: detail) + 2))
+        return "  " + (highlighted ? stream.style("▸", .accent) : " ") + " "
+            + (highlighted ? stream.style(title, .bold) : title)
+            + (detail.isEmpty ? "" : stream.style("  " + detail, .dim))
+    }
+
+    /// `text` cut to `width` columns, with an ellipsis where it was cut.
+    private static func truncate(_ text: String, to width: Int) -> String {
+        guard Self.width(of: text) > width else { return text }
+        var kept = ""
+        var used = 1
+        for character in text {
+            used += Self.width(of: character)
+            if used > width { break }
+            kept.append(character)
+        }
+        return kept + "…"
     }
 
     // MARK: Escape sequences
@@ -376,11 +461,13 @@ final class LineEditor {
         "\r" + (cursorRow > 0 ? "\u{1B}[\(cursorRow)A" : "") + "\u{1B}[J"
     }
 
-    /// Draws the prompt and the text, wrapped as the terminal wraps it, then
-    /// one empty row below, and puts the cursor back where it belongs. With
-    /// `final`, the cursor stays on that empty row: the line is done.
+    /// Draws the prompt and the text, wrapped as the terminal wraps it, the
+    /// suggestions under it, then one empty row below, and puts the cursor
+    /// back where it belongs. With `final`, the cursor stays on that empty
+    /// row: the line is done, and suggestions are gone.
     private func render(final: Bool = false) {
         guard isActive, !hidden else { return }
+        if final { suggestions = [] } else { refreshSuggestions() }
         let columns = stream.columns
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
         let indent = String(repeating: " ", count: Self.width(of: prompt.text))
@@ -403,6 +490,10 @@ final class LineEditor {
             output += "\r\n"
             row += width / columns + 1
             position += line.count + 1
+        }
+        for (index, suggestion) in suggestions.enumerated() {
+            output += suggestionRow(for: suggestion, highlighted: index == selected, columns: columns) + "\r\n"
+            row += 1
         }
         if final {
             cursorRow = 0

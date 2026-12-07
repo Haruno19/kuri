@@ -60,7 +60,7 @@ Kuri also ships `kuri`, a command-line client, inside the app. Homebrew links it
 sudo ln -sf /Applications/Kuri.app/Contents/Helpers/kuri /usr/local/bin/kuri
 ```
 
-`kuri` starts a session in the current folder, `kuri -p "…"` answers once and exits (piped input joins the prompt), `-c` continues this folder's latest conversation and `-r` picks an older one; `kuri --help` has the rest. It uses the same configuration and conversations as the app, so set up providers and keys in the app first. One runs at a time: start one while the other is open and it offers to quit the other.
+`kuri` starts a session in the current folder, `kuri -p "…"` answers once and exits (piped input joins the prompt), `-c` continues this folder's latest conversation and `-r` picks an older one; `kuri --help` has the rest. In a session, `/help` lists the commands: `/chat` lists, opens and deletes conversations, and while `/chat open`, `/chat delete` or `/model` is typed the matching conversations or models show under the line, Tab or Return putting one in. It uses the same configuration and conversations as the app, so set up providers and keys in the app first. One runs at a time: start one while the other is open and it offers to quit the other.
 
 ## Architecture
 

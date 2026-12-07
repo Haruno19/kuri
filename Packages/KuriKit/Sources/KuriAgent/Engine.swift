@@ -224,6 +224,13 @@ public actor Engine {
         await reloadConfig()
     }
 
+    /// Asks the providers with `discoverModels: true` again, in the
+    /// background; `.configReloaded` follows if what they serve changed.
+    /// For a client that offers models as they're typed and can't wait.
+    public func refreshModels() {
+        refreshDiscoveredModels()
+    }
+
     private func refreshDiscoveredModels() {
         discovery?.cancel()
         let targets = config.providers.filter { $0.value.discoverModels == true }
