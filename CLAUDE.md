@@ -66,3 +66,4 @@ xcodebuild -project Kuri.xcodeproj -scheme Kuri -configuration Debug build
 - `Packages/KuriKit/Sources/`: `KuriCore` (types) → `KuriConfig`, `KuriStore`, `KuriInference`, `KuriTools` → `KuriMCP`, `KuriSandbox` → `KuriAgent` (the engine).
 - `App/`: the SwiftUI shell (folder-synchronized in the Xcode project: new files are picked up automatically).
 - `CLI/`: the `kuri` command-line client, a tool target embedded in the app at `Contents/Helpers` (decision 0028), folder-synchronized the same way.
+- `Shared/`: source files both the app and `kuri` build (the code highlighter's tokenizer), folder-synchronized into both targets. Nothing SwiftUI in it.

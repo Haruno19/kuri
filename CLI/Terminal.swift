@@ -89,6 +89,10 @@ final class Stream {
     }
 
     func style(_ text: String, _ styles: Style...) -> String {
+        style(text, styles)
+    }
+
+    func style(_ text: String, _ styles: [Style]) -> String {
         guard styled, !styles.isEmpty, !text.isEmpty else { return text }
         return "\u{1B}[\(styles.map(\.code).joined(separator: ";"))m\(text)\u{1B}[0m"
     }
@@ -118,6 +122,8 @@ enum Style {
     case accent
     /// Its lighter tone, as the inspector's context bar uses for messages.
     case accentLight
+    /// A colour of 24 bits, or the nearest of the 256 where they aren't.
+    case colour(Int, Int, Int, else: Int)
 
     var code: String {
         switch self {
@@ -130,6 +136,7 @@ enum Style {
         case .grey: "38;5;245"
         case .accent: Self.accentCode
         case .accentLight: Self.accentLightCode
+        case .colour(let red, let green, let blue, let fallback): Self.color(red: red, green: green, blue: blue, else: fallback)
         }
     }
 

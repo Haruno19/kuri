@@ -73,6 +73,9 @@ final class Session {
     private var lastBlock: Block?
     private var thinkingShown = false
     private var answerStreamed = false
+    /// Draws the answer's code blocks, in a session on a terminal; `-p`
+    /// and pipes get the answer as the model wrote it.
+    private var codeBlocks: CodeBlocks?
     private var partialOutput: [String: String] = [:]
     private var shownOutput: [String: Int] = [:]
     private var hiddenOutput: [String: Int] = [:]
@@ -102,6 +105,7 @@ final class Session {
         (inputs, feed) = AsyncStream.makeStream(of: Input.self)
         // Subscribed before anything starts, so no event is missed.
         events = engine.events()
+        if !invocation.print, answer.isTerminal { codeBlocks = CodeBlocks(stream: answer) }
     }
 
     func run() async -> Int32 {
@@ -244,7 +248,12 @@ final class Session {
         answer.line(answer.style("›", .bold) + " " + question.text)
         if !reply.isEmpty {
             answer.blankLine()
-            answer.line(reply)
+            if var blocks = codeBlocks {
+                answer.write(blocks.feed(reply) + blocks.finish())
+                answer.endLine()
+            } else {
+                answer.line(reply)
+            }
         }
     }
 
@@ -460,7 +469,7 @@ final class Session {
         switch inference {
         case .textDelta(let text):
             begin(.answer, on: answer)
-            answer.write(text)
+            answer.write(codeBlocks?.feed(text) ?? text)
             answerStreamed = true
             thinkingShown = false
         case .reasoningDelta:
@@ -479,8 +488,9 @@ final class Session {
             // Some providers send the whole text at once, with no deltas.
             if !answerStreamed, !message.text.isEmpty {
                 begin(.answer, on: answer)
-                answer.write(message.text)
+                answer.write(codeBlocks?.feed(message.text) ?? message.text)
             }
+            endAnswer()
             answerStreamed = false
         case .toolCall(let call):
             show(call)
@@ -573,6 +583,7 @@ final class Session {
     private func finish(_ outcome: TurnOutcome) {
         running = false
         stopping = false
+        endAnswer()
         answer.endLine()
         switch outcome {
         case .completed(.maxTokens):
@@ -1060,8 +1071,17 @@ final class Session {
 
     /// A blank line between an answer and the activity around it.
     private func begin(_ block: Block, on stream: Stream) {
+        if lastBlock == .answer, block != .answer { endAnswer() }
         if lastBlock != block { stream.blankLine() }
         lastBlock = block
+    }
+
+    /// Writes what the code blocks held back: the answer, or a stretch of
+    /// it, is over.
+    private func endAnswer() {
+        guard var blocks = codeBlocks else { return }
+        answer.write(blocks.finish())
+        codeBlocks = blocks
     }
 
     private func note(_ text: String) {

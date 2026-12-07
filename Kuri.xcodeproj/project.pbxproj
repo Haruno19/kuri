@@ -52,6 +52,11 @@
 			path = CLI;
 			sourceTree = "<group>";
 		};
+		C0FFEE000000000000000050 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -79,6 +84,7 @@
 			children = (
 				C0FFEE000000000000000002 /* App */,
 				C0FFEE000000000000000041 /* CLI */,
+				C0FFEE000000000000000050 /* Shared */,
 				C0FFEE000000000000000005 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -111,6 +117,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				C0FFEE000000000000000002 /* App */,
+				C0FFEE000000000000000050 /* Shared */,
 			);
 			name = Kuri;
 			packageProductDependencies = (
@@ -133,6 +140,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				C0FFEE000000000000000041 /* CLI */,
+				C0FFEE000000000000000050 /* Shared */,
 			);
 			name = KuriCLI;
 			packageProductDependencies = (

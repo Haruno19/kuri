@@ -110,6 +110,7 @@ Kuri/
 ├─ Kuri.xcodeproj         The app target (sources are a folder-synchronized group)
 ├─ App/                   SwiftUI app
 ├─ CLI/                   The `kuri` command-line client, embedded in the app
+├─ Shared/                Code both build: the code highlighter's tokenizer
 ├─ Packages/KuriKit/      Everything that isn't UI: the modules above, and their tests
 ├─ docs/                  Design, flows, configuration, UI brief, decisions
 ├─ CLAUDE.md              Working agreements and commands
