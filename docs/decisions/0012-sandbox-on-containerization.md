@@ -12,4 +12,4 @@ The model needs a real shell on the user's files without touching the host. Dock
 - Fast (about half a second to a first command) and offline after a one-time setup of about 0.8 GB.
 - A VM keeps its peak memory until it stops (capped by `memoryMiB`); idle stop releases it.
 - Real VMs can't be started from `swift test` (entitlement), so they're exercised from a signed executable.
-- macOS-native commands aren't available to the model by design.
+- macOS-native commands aren't available to the model by design. *Amended by [0029](0029-commands-on-the-mac.md): the user can switch a chat to their Mac.*

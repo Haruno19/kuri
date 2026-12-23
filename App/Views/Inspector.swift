@@ -81,7 +81,8 @@ struct InspectorView: View {
         // The sandbox stays in view at the bottom, as the composer does in
         // the chat: it's what moves while the model works.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            InspectorSection(pane: .sandbox) { SandboxPane() }
+            InspectorSection(pane: .sandbox, title: model.shellMode.isHost ? "Your Mac" : nil,
+                             glyph: model.shellMode.isHost ? .laptop : nil) { SandboxPane() }
                 .padding(.horizontal, 10)
                 .padding(.top, 14)
                 .padding(.bottom, 10)
@@ -129,12 +130,18 @@ extension AppModel {
 /// says something (`InspectorAccessory`).
 private struct InspectorSection<Content: View>: View {
     let pane: InspectorPane
+    let title: LocalizedStringKey
+    let glyph: Glyph
     @ViewBuilder var content: Content
     @Environment(\.palette) private var palette
     @AppStorage private var open: Bool
 
-    init(pane: InspectorPane, @ViewBuilder content: () -> Content) {
+    /// `title` and `glyph` stand in for the pane's own: the sandbox's is
+    /// about the Mac while commands run there.
+    init(pane: InspectorPane, title: LocalizedStringKey? = nil, glyph: Glyph? = nil, @ViewBuilder content: () -> Content) {
         self.pane = pane
+        self.title = title ?? pane.title
+        self.glyph = glyph ?? pane.glyph
         self.content = content()
         _open = AppStorage(wrappedValue: true, "inspectorOpen.\(pane.rawValue)")
     }
@@ -144,8 +151,8 @@ private struct InspectorSection<Content: View>: View {
             // A button, so the keyboard and VoiceOver can fold it too.
             Button { withAnimation(Tune.move) { open.toggle() } } label: {
                 HStack(spacing: 7) {
-                    PencilIcon(glyph: pane.glyph, size: 14, color: palette.secondary, weight: 1.4)
-                    Text(pane.title).font(Typeface.sans(13).weight(.medium)).foregroundStyle(palette.ink)
+                    PencilIcon(glyph: glyph, size: 14, color: palette.secondary, weight: 1.4)
+                    Text(title).font(Typeface.sans(13).weight(.medium)).foregroundStyle(palette.ink)
                     Spacer(minLength: 6)
                     InspectorAccessory(pane: pane)
                     PencilIcon(glyph: .chevron, size: 10, color: palette.faint)
@@ -222,6 +229,7 @@ private struct InspectorAccessory: View {
                 case .running: HStack(spacing: 4) { Orb(size: 6); Text("Running") }
                 case .awake: Text("Awake")
                 case .asleep: Text("Asleep")
+                case .host(let asks): Text(asks ? "Asks first" : "Doesn't ask")
                 case .unavailable: Text("Off")
                 }
             }
@@ -928,14 +936,21 @@ private struct RepositoryView: View {
 
 // MARK: - Sandbox
 
-/// What the conversation's container is doing.
+/// What the conversation's container is doing, or that commands run on the
+/// Mac instead.
 private enum SandboxState {
     case running(String)
+    case host(asks: Bool)
     case awake
     case asleep
     case unavailable(String)
 
     init(_ model: AppModel) {
+        let mode = model.shellMode
+        if mode.isHost {
+            self = model.runningCommand.map { .running($0.summary.commandLine) } ?? .host(asks: mode == .host)
+            return
+        }
         switch model.sandboxStatus {
         case .notInstalled: self = .unavailable(String(localized: "Not set up yet: Settings › Sandbox"))
         case .installing(let step, _): self = .unavailable(step)
@@ -952,7 +967,7 @@ private enum SandboxState {
     }
 }
 
-/// The VM at a glance, and a live tail of what runs in it. The
+/// The VM (or the Mac) at a glance, and a live tail of what runs in it. The
 /// terminal opens only while the model works.
 private struct SandboxPane: View {
     @Environment(AppModel.self) private var model
@@ -980,17 +995,20 @@ private struct SandboxPane: View {
                     .foregroundStyle(isRunning(state) ? palette.ink : palette.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 6)
-                Text("\(settings.cpus) CPUs · \(Self.memory(settings.memoryMiB))")
-                    .font(Typeface.sans(11))
-                    .foregroundStyle(palette.dim)
-                    .fixedSize()
+                if !model.shellMode.isHost {
+                    Text("\(settings.cpus) CPUs · \(Self.memory(settings.memoryMiB))")
+                        .font(Typeface.sans(11))
+                        .foregroundStyle(palette.dim)
+                        .fixedSize()
+                }
             }
             // Open once the running turn has run a command.
             if model.isSelectedRunning && !lines.isEmpty {
                 TerminalText(lines: lines, cursor: isRunning(state))
                     .frame(height: 140)
                     .transition(.moving(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom))))
-                ForEach(mounts, id: \.guestPath) { mount in
+                // On the Mac nothing is mounted: folders are where they are.
+                ForEach(model.shellMode.isHost ? [] : mounts, id: \.guestPath) { mount in
                     Text("\(mount.guestPath)  ←  \(mount.isScratch ? String(localized: "this chat's scratch folder") : Self.abbreviate(mount.hostPath))")
                         .font(Typeface.mono(10.5))
                         .foregroundStyle(palette.dim)
@@ -1027,6 +1045,8 @@ private struct SandboxPane: View {
     private func status(_ state: SandboxState, _ settings: SandboxSettings) -> String {
         switch state {
         case .running(let command): command
+        case .host: model.hostFolder.map { String(localized: "Commands start in \($0)") }
+                ?? String(localized: "Commands start in this chat's scratch folder")
         case .awake: String(localized: "Awake · sleeps after \(settings.idleMinutes) quiet minutes")
         case .asleep: String(localized: "Asleep · wakes with the next command")
         case .unavailable(let reason): reason

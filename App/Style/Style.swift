@@ -543,7 +543,7 @@ struct Bead: View {
 /// round caps, and a second faint pass for the graphite.
 enum Glyph {
     case folder, arrowUp, chevron, plus, compose, xmark, retry, copy, check, sliders
-    case terminal, checklist, gauge, branch, box, bookmark, search, question, puzzle
+    case terminal, checklist, gauge, branch, box, bookmark, search, question, puzzle, laptop
 
     /// Strokes on a 24-point grid.
     nonisolated var strokes: [[CGPoint]] {
@@ -585,6 +585,9 @@ enum Glyph {
             return [[p(5, 8), p(9.5, 8), p(9.3, 6.5), p(10.5, 4.8), p(12.5, 4.8), p(13.7, 6.5), p(13.5, 8), p(18, 8),
                      p(18, 11.5), p(19.5, 11.3), p(20.8, 12.5), p(20.8, 14.5), p(19.5, 15.7), p(18, 15.5), p(18, 19.5),
                      p(5, 19.5), p(5, 7.9)]]
+        case .laptop:
+            // A screen over its base.
+            return [[p(5.5, 15.5), p(5.5, 5.5), p(18.5, 5.5), p(18.5, 15.5), p(5.4, 15.5)], [p(2.8, 18.8), p(21.2, 18.8)]]
         case .folder:
             return [[p(3.5, 18), p(3.5, 6), p(9.5, 6), p(11.5, 8.5), p(20.5, 8.5), p(20.5, 18), p(3.4, 18.1)]]
         case .arrowUp:

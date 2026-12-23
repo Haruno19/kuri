@@ -4,6 +4,16 @@
     "" : {
 
     },
+    "%lld lines, scroll to read them all" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld righe, scorri per leggerle tutte"
+          }
+        }
+      }
+    },
     "“%@”" : {
       "shouldTranslate" : false
     },
@@ -361,6 +371,16 @@
         }
       }
     },
+    "Allow (⌘↩)" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Consenti (⌘↩)"
+          }
+        }
+      }
+    },
     "Allow **%@** to run?" : {
       "localizations" : {
         "it" : {
@@ -457,6 +477,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ti ha fatto una domanda"
+          }
+        }
+      }
+    },
+    "Asks first" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiede prima"
           }
         }
       }
@@ -647,6 +677,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Comandi"
+          }
+        }
+      }
+    },
+    "Commands run as you, with your files and network, right away." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I comandi girano a tuo nome, con i tuoi file e la rete, subito."
+          }
+        }
+      }
+    },
+    "Commands run as you, with your files and network. Kuri asks before each one." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I comandi girano a tuo nome, con i tuoi file e la rete. Kuri chiede prima di ognuno."
+          }
+        }
+      }
+    },
+    "Commands run in a Linux VM that sees only this chat's folders, with no network." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I comandi girano in una VM Linux che vede solo le cartelle di questa chat, senza rete."
+          }
+        }
+      }
+    },
+    "Commands start in %@" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I comandi partono da %@"
+          }
+        }
+      }
+    },
+    "Commands start in this chat's scratch folder" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I comandi partono dalla cartella temporanea di questa chat"
           }
         }
       }
@@ -871,6 +951,16 @@
         }
       }
     },
+    "Couldn't change where commands run" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile cambiare dove girano i comandi"
+          }
+        }
+      }
+    },
     "Couldn't compact the chat" : {
       "localizations" : {
         "it" : {
@@ -1087,6 +1177,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Scollega %@"
+          }
+        }
+      }
+    },
+    "Doesn't ask" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non chiede"
           }
         }
       }
@@ -1424,12 +1524,62 @@
         }
       }
     },
+    "In %@" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In %@"
+          }
+        }
+      }
+    },
     "In progress" : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "In corso"
+          }
+        }
+      }
+    },
+    "In the sandbox" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nella sandbox"
+          }
+        }
+      }
+    },
+    "In the Sandbox" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nella sandbox"
+          }
+        }
+      }
+    },
+    "The model will run commands as you, without showing them to you first. It can read, change and delete your files, and use your network and accounts. Read-only folders aren't protected. This chat goes back to the sandbox after an hour without use, or when Kuri quits." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il modello eseguirà comandi a tuo nome, senza mostrarteli prima. Può leggere, modificare ed eliminare i tuoi file, e usare la rete e i tuoi account. Le cartelle di sola lettura non sono protette. Questa chat torna nella sandbox dopo un'ora di inattività, o quando Kuri si chiude."
+          }
+        }
+      }
+    },
+    "In this chat's scratch folder" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nella cartella temporanea di questa chat"
           }
         }
       }
@@ -1546,6 +1696,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "L'immagine di Kuri aggiunge a Python strumenti per documenti e dati: PDF, Word, Excel, immagini, pandoc, git. Cambiare immagine, CPU o memoria ferma le sandbox in esecuzione; una nuova immagine va configurata di nuovo. Salvato in config.json."
+          }
+        }
+      }
+    },
+    "Let Kuri work in a folder: commands start in the first one" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fai lavorare Kuri in una cartella: i comandi partono dalla prima"
+          }
+        }
+      }
+    },
+    "Let Kuri work in a folder: commands start in the first one (⇧⌘O)" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fai lavorare Kuri in una cartella: i comandi partono dalla prima (⇧⌘O)"
           }
         }
       }
@@ -1920,6 +2090,56 @@
         }
       }
     },
+    "On your Mac" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sul tuo Mac"
+          }
+        }
+      }
+    },
+    "On Your Mac" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sul tuo Mac"
+          }
+        }
+      }
+    },
+    "On your Mac read-only folders aren't protected: the model is only asked not to change them." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sul tuo Mac le cartelle di sola lettura non sono protette: al modello si chiede soltanto di non modificarle."
+          }
+        }
+      }
+    },
+    "On your Mac, without asking" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sul tuo Mac, senza chiedere"
+          }
+        }
+      }
+    },
+    "On Your Mac, Without Asking…" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sul tuo Mac, senza chiedere…"
+          }
+        }
+      }
+    },
     "Only the menu bar icon at launch, no main window. Needs the menu bar icon." : {
       "localizations" : {
         "it" : {
@@ -2228,6 +2448,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Riprova"
+          }
+        }
+      }
+    },
+    "Run Commands" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esegui comandi"
+          }
+        }
+      }
+    },
+    "Run commands on your Mac without asking?" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eseguire comandi sul tuo Mac senza chiedere?"
+          }
+        }
+      }
+    },
+    "Run this command on your Mac?" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eseguire questo comando sul tuo Mac?"
+          }
+        }
+      }
+    },
+    "Run Without Asking" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esegui senza chiedere"
           }
         }
       }
@@ -2944,6 +3204,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hai modificato il piano · %1$lld/%2$lld fatte"
+          }
+        }
+      }
+    },
+    "Your Mac" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il tuo Mac"
           }
         }
       }

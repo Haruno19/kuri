@@ -121,6 +121,8 @@ Tool name (as the model sees it) or `*` glob → `"allow"`, `"ask"` or `"deny"`.
 
 Defaults when no rule matches: built-in tools and `shell` allow; MCP tools allow if the server marks them read-only, ask otherwise.
 
+A rule for `shell` is about the sandbox. In a chat whose commands run on your Mac (the composer's menu, or `/mode` in `kuri`), `deny` still hides the tool, but `allow` and `ask` don't apply: the mode you picked says whether each command asks. No key switches a chat to your Mac ([decision 0029](decisions/0029-commands-on-the-mac.md)).
+
 ### `sandbox`
 
 | Key | Type | Default | Meaning |

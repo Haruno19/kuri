@@ -43,6 +43,9 @@ public enum EngineEvent: Sendable {
     /// Messages waiting for a running turn's next step.
     case queueChanged(conversationID: UUID, [QueuedMessage])
     case foldersChanged(conversationID: UUID, [ConversationFolder])
+    /// Where a conversation's shell commands run changed: the user switched
+    /// it, or it went back to the sandbox after a while without a turn.
+    case shellModeChanged(conversationID: UUID, ShellMode)
 }
 
 public enum TurnOutcome: Sendable, Hashable {

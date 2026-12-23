@@ -7,6 +7,11 @@ public protocol Tool: Sendable {
     var spec: ToolSpec { get }
     /// The policy when neither the user nor a config file overrides it.
     var defaultPolicy: ToolPolicy { get }
+    /// The policy the user picked for this conversation, which wins over a
+    /// config file's `allow` or `ask`; only `deny` holds against it. For the
+    /// shell on the user's Mac: rules about it were written for the sandbox
+    /// (decision 0029).
+    var chosenPolicy: ToolPolicy? { get }
     /// Read-only tools may run in parallel with each other.
     var isReadOnly: Bool { get }
 
@@ -15,6 +20,7 @@ public protocol Tool: Sendable {
 
 extension Tool {
     public var defaultPolicy: ToolPolicy { .allow }
+    public var chosenPolicy: ToolPolicy? { nil }
     public var isReadOnly: Bool { false }
 
     /// Decodes the model's JSON arguments, turning failures into an error
@@ -104,11 +110,30 @@ public struct ApprovalRequest: Codable, Sendable, Hashable {
     public var callID: String
     public var tool: String
     public var arguments: String
+    /// Set when it's a command for the user's Mac, outside the sandbox.
+    public var hostCommand: HostCommand?
 
-    public init(conversationID: UUID, callID: String, tool: String, arguments: String) {
+    public init(conversationID: UUID, callID: String, tool: String, arguments: String, hostCommand: HostCommand? = nil) {
         self.conversationID = conversationID
         self.callID = callID
         self.tool = tool
         self.arguments = arguments
+        self.hostCommand = hostCommand
+    }
+}
+
+/// A command waiting to run on the user's Mac, as the shell read it from the
+/// call and with the folder this turn starts it in: what the user approves
+/// is what runs, not a client's own reading of the arguments.
+public struct HostCommand: Codable, Sendable, Hashable {
+    public var command: String
+    public var folder: String
+    /// `folder` is the conversation's scratch folder: none is attached.
+    public var isScratch: Bool
+
+    public init(command: String, folder: String, isScratch: Bool) {
+        self.command = command
+        self.folder = folder
+        self.isScratch = isScratch
     }
 }

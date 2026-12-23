@@ -6,11 +6,11 @@ import Synchronization
 /// An app launched from Finder or the Dock inherits a minimal `PATH`
 /// (`/usr/bin:/bin:/usr/sbin:/sbin`), so `npx`, `uvx` or anything from
 /// Homebrew isn't found. Asking the user's login shell once fixes that for
-/// every stdio server.
-enum LoginShell {
+/// every stdio server, and for the commands the model runs on the Mac.
+public enum LoginShell {
     private static let cached = Mutex<String??>(nil)
 
-    static func path() async -> String? {
+    public static func path() async -> String? {
         if let value = cached.withLock({ $0 }) { return value }
         let value = await query()
         cached.withLock { $0 = .some(value) }
@@ -42,7 +42,7 @@ enum LoginShell {
         } catch {
             return nil
         }
-        // A broken shell config shouldn't stall every server.
+        // A broken shell config shouldn't stall every server or command.
         guard exited.wait(timeout: .now() + 5) == .success else {
             process.terminate()
             return nil

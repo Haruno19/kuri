@@ -10,5 +10,5 @@ The model touches files only through the `shell` tool, which runs in the convers
 
 ## Consequences
 - One tool, one path namespace, one place to sandbox and to audit.
-- Without the sandbox set up, the model can't touch files at all.
+- Without the sandbox set up, the model can't touch files at all. *Amended by [0029](0029-commands-on-the-mac.md): the same tool can run on the user's Mac, when they switch a chat there.*
 - File-oriented UI (diffs, previews) will have to work from the folders themselves, not from a special store.

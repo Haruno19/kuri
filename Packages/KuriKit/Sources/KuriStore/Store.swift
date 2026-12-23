@@ -64,8 +64,10 @@ public actor Store {
             """, .bool(includeArchived), map: Self.conversation)
     }
 
+    /// In the order they were attached (`setFolders` writes them all again):
+    /// on the Mac, commands start in the first.
     public func folders(of conversationID: UUID) throws -> [ConversationFolder] {
-        try db.query("SELECT path, read_only FROM conversation_folders WHERE conversation_id = ? ORDER BY path",
+        try db.query("SELECT path, read_only FROM conversation_folders WHERE conversation_id = ? ORDER BY rowid",
                      .uuid(conversationID)) { ConversationFolder(path: $0.string(0), readOnly: $0.bool(1)) }
     }
 

@@ -42,6 +42,7 @@ struct ChatView: View {
             }
         }
         .animation(Tune.move, value: showsWelcome)
+        .modifier(HostAutoConfirmation())
         .fileImporter(isPresented: Bindable(model).choosingFolder, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { Task { await model.attach(urls) } }
         }
@@ -759,8 +760,10 @@ private struct Composer: View {
                 .padding(.horizontal, 5)
             HStack(spacing: 0) {
                 QuietButton(glyph: .folder, name: "Attach Folder") { model.choosingFolder = true }
-                    .help("Let Kuri work in a folder: it's mounted in the sandbox at /work (⇧⌘O)")
-                Spacer()
+                    .help(model.shellMode.isHost ? "Let Kuri work in a folder: commands start in the first one (⇧⌘O)"
+                                                 : "Let Kuri work in a folder: it's mounted in the sandbox at /work (⇧⌘O)")
+                ShellModePicker()
+                Spacer(minLength: 4).layoutPriority(-1)
                 ContextMeter()
                 ModelPicker()
                 SendButton(draft: draft, send: send)
@@ -788,6 +791,107 @@ private struct Composer: View {
     private func send() { model.submit(&draft) }
 }
 
+/// Where the chat's commands run (decision 0029). In the sandbox just an
+/// icon, as there's nothing to mind; on the Mac it says so in the accent,
+/// and without asking it's filled in too, so it can't be forgotten.
+struct ShellModePicker: View {
+    var small = false
+    @Environment(AppModel.self) private var model
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let mode = model.shellMode
+        let shape = RoundedRectangle(cornerRadius: small ? 6 : 7, style: .continuous)
+        Menu {
+            Section("Run Commands") { ShellModeItems(model: model) }
+        } label: {
+            HStack(spacing: small ? 4 : 5) {
+                PencilIcon(glyph: mode.isHost ? .laptop : .box, size: small ? 12 : 15,
+                           color: mode.isHost ? palette.accentText : small ? palette.faint : palette.secondary)
+                if mode.isHost {
+                    Text(mode.label)
+                        .font(Typeface.sans(small ? 11.5 : 13))
+                        .foregroundStyle(palette.accentText)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, small ? 5 : 7)
+            .padding(.vertical, small ? 3 : 5)
+            .frame(minHeight: small ? nil : 28)
+            .background(shape.fill(palette.accent.opacity(mode == .hostAuto ? 0.16 : 0)))
+            .modifier(HoverWash(shape: shape))
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        // Always whole: a long model name gives way to it, not the reverse.
+        .fixedSize()
+        .animation(Tune.enable, value: mode)
+        .help(mode.explanation)
+        .accessibilityLabel(Text("Run Commands"))
+        .accessibilityValue(Text(mode.label))
+    }
+}
+
+/// The three choices, in the composer's menu and in Chat › Run Commands.
+/// During a turn they're disabled rather than the menu: that's when where
+/// commands run matters most, so the composer's label mustn't dim.
+struct ShellModeItems: View {
+    let model: AppModel
+
+    var body: some View {
+        ForEach(ShellMode.allCases, id: \.self) { mode in
+            Toggle(isOn: Binding(get: { model.shellMode == mode }, set: { _ in model.chooseShellMode(mode) })) {
+                Text(mode.menuTitle)
+                Text(mode.explanation)
+            }
+        }
+        .disabled(model.isSelectedBusy)
+    }
+}
+
+extension ShellMode {
+    var menuTitle: LocalizedStringResource {
+        switch self {
+        case .sandbox: "In the Sandbox"
+        case .host: "On Your Mac"
+        case .hostAuto: "On Your Mac, Without Asking…"
+        }
+    }
+
+    /// In the composer.
+    var label: LocalizedStringResource {
+        switch self {
+        case .sandbox: "In the sandbox"
+        case .host: "On your Mac"
+        case .hostAuto: "On your Mac, without asking"
+        }
+    }
+
+    var explanation: LocalizedStringResource {
+        switch self {
+        case .sandbox: "Commands run in a Linux VM that sees only this chat's folders, with no network."
+        case .host: "Commands run as you, with your files and network. Kuri asks before each one."
+        case .hostAuto: "Commands run as you, with your files and network, right away."
+        }
+    }
+}
+
+/// Asks before commands run on the Mac without asking. On the window, not
+/// the composer: Chat › Run Commands opens it too.
+struct HostAutoConfirmation: ViewModifier {
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Run commands on your Mac without asking?", isPresented: Bindable(model).confirmingHostAuto) {
+            Button("Run Without Asking", role: .destructive) { Task { await model.setShellMode(.hostAuto) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The model will run commands as you, without showing them to you first. It can read, change and delete your files, and use your network and accounts. Read-only folders aren't protected. This chat goes back to the sandbox after an hour without use, or when Kuri quits.")
+        }
+    }
+}
+
 /// The conversation's model, or on the new-chat page the one it will
 /// start with. Small and dim in the mini window, over its composer.
 struct ModelPicker: View {
@@ -804,6 +908,7 @@ struct ModelPicker: View {
             HStack(spacing: small ? 4 : 5) {
                 Text(model.composerModel?.model ?? String(localized: "No model"))
                     .lineLimit(1)
+                    .truncationMode(.middle)
                     .foregroundStyle(small ? palette.dim : palette.ink.opacity(0.85))
                 PencilIcon(glyph: .chevron, size: small ? 9 : 11, color: small ? palette.faint : palette.secondary)
             }
@@ -815,7 +920,7 @@ struct ModelPicker: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .fixedSize()
+        .fixedSize(horizontal: false, vertical: true)
         .help(model.composerModel?.description ?? String(localized: "Choose a model"))
     }
 }
@@ -940,16 +1045,22 @@ private struct FolderBar: View {
     var body: some View {
         if !model.folders.isEmpty {
             let mounts = SandboxMounts.plan(folders: model.folders, scratch: URL(filePath: "/"))
+            let onHost = model.shellMode.isHost
             VStack(alignment: .leading, spacing: 6) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(Array(zip(model.folders, mounts)), id: \.0.path) { folder, mount in
-                            chip(folder, mountedAt: mount.guestPath)
+                            chip(folder, at: onHost ? Self.short(folder.path) : mount.guestPath)
                         }
                     }
                     .padding(.horizontal, 2)
                 }
-                if model.sandboxStatus != .ready {
+                if onHost {
+                    if model.folders.contains(where: \.readOnly) {
+                        Text("On your Mac read-only folders aren't protected: the model is only asked not to change them.")
+                            .font(Typeface.sans(12)).foregroundStyle(palette.accentText)
+                    }
+                } else if model.sandboxStatus != .ready {
                     Text("Set up the sandbox in Settings › Sandbox to let Kuri work in these folders.")
                         .font(Typeface.sans(12)).foregroundStyle(palette.dim)
                 }
@@ -958,11 +1069,22 @@ private struct FolderBar: View {
         }
     }
 
-    private func chip(_ folder: ConversationFolder, mountedAt guestPath: String) -> some View {
+    private static let pathShown = 36
+
+    /// A path on the Mac can be long: its start and end (the chip's help
+    /// has it all).
+    private static func short(_ path: String) -> String {
+        let path = (path as NSString).abbreviatingWithTildeInPath
+        guard path.count > pathShown else { return path }
+        return path.prefix(pathShown / 3) + "…" + path.suffix(pathShown * 2 / 3)
+    }
+
+    /// `path` is where commands find the folder.
+    private func chip(_ folder: ConversationFolder, at path: String) -> some View {
         HStack(spacing: 6) {
             PencilIcon(glyph: .folder, size: 13, color: palette.secondary)
             Text(URL(filePath: folder.path).lastPathComponent).foregroundStyle(palette.ink.opacity(0.85))
-            Text(folder.readOnly ? String(localized: "\(guestPath) · read-only") : guestPath)
+            Text(folder.readOnly ? String(localized: "\(path) · read-only") : path)
                 .font(Typeface.mono(11)).foregroundStyle(palette.dim)
             Button { Task { await model.detach(folder) } } label: {
                 // A 20-point target around the small cross.
@@ -1118,13 +1240,17 @@ struct InputRequestView: View {
                 .keyboardShortcut(.defaultAction)
 
             case .approval(let approval):
-                Text("Allow **\(approval.tool)** to run?").font(Typeface.serif(15 * scale)).foregroundStyle(palette.ink)
-                Text(approval.arguments).font(Typeface.mono(11.5 * scale)).foregroundStyle(palette.secondary).lineLimit(6)
-                HStack {
-                    Button("Deny") { Task { await model.respond(to: request, with: .approved(false)) } }
-                        .keyboardShortcut(.cancelAction)
-                    Button("Allow") { Task { await model.respond(to: request, with: .approved(true)) } }
-                        .keyboardShortcut(.defaultAction)
+                if let hostCommand = approval.hostCommand {
+                    HostCommandRequest(request: request, hostCommand: hostCommand)
+                } else {
+                    Text("Allow **\(approval.tool)** to run?").font(Typeface.serif(15 * scale)).foregroundStyle(palette.ink)
+                    Text(approval.arguments).font(Typeface.mono(11.5 * scale)).foregroundStyle(palette.secondary).lineLimit(6)
+                    HStack {
+                        Button("Deny") { Task { await model.respond(to: request, with: .approved(false)) } }
+                            .keyboardShortcut(.cancelAction)
+                        Button("Allow") { Task { await model.respond(to: request, with: .approved(true)) } }
+                            .keyboardShortcut(.defaultAction)
+                    }
                 }
             }
         }
@@ -1132,5 +1258,60 @@ struct InputRequestView: View {
         .padding(14 * scale)
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(Pane())
+    }
+}
+
+/// A command waiting to run on the Mac: all of it, however long, and where
+/// it starts. Return doesn't allow it, as it does other tools: the card can
+/// come up while the user is typing a message, and Return would let through
+/// a command nobody read.
+private struct HostCommandRequest: View {
+    let request: InputRequest
+    let hostCommand: HostCommand
+    @Environment(AppModel.self) private var model
+    @Environment(\.palette) private var palette
+    @Environment(\.chatScale) private var scale
+    @State private var height: CGFloat = 0
+
+    private static let maxHeight: CGFloat = 180
+
+    var body: some View {
+        let command = hostCommand.command.showingInvisibles
+        let limit = Self.maxHeight * scale
+        Text("Run this command on your Mac?").font(Typeface.serif(15 * scale)).foregroundStyle(palette.ink)
+        ScrollView {
+            Text(command)
+                .font(Typeface.mono(11.5 * scale))
+                .foregroundStyle(palette.ink)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .frame(height: min(height, limit))
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(height > limit ? .visible : .hidden)
+        HStack(spacing: 8) {
+            Button("Deny") { Task { await model.respond(to: request, with: .approved(false)) } }
+                .keyboardShortcut(.cancelAction)
+            Button("Allow") { Task { await model.respond(to: request, with: .approved(true)) } }
+                .keyboardShortcut(.return, modifiers: .command)
+                .help("Allow (⌘↩)")
+            Spacer(minLength: 8)
+            Group {
+                // Overlay scrollers fade: say there's more than what shows.
+                if height > limit {
+                    Text("\(command.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count) lines, scroll to read them all")
+                } else if hostCommand.isScratch {
+                    Text("In this chat's scratch folder")
+                } else {
+                    Text("In \((hostCommand.folder as NSString).abbreviatingWithTildeInPath)")
+                }
+            }
+            .font(Typeface.sans(12 * scale))
+            .foregroundStyle(palette.dim)
+            .lineLimit(1)
+            .truncationMode(.middle)
+        }
     }
 }

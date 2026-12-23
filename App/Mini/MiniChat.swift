@@ -38,7 +38,8 @@ struct MiniChat: View {
                 }
                 HStack(spacing: 2) {
                     MiniFolderButton()
-                    Spacer(minLength: 8)
+                    ShellModePicker(small: true)
+                    Spacer(minLength: 8).layoutPriority(-1)
                     ModelPicker(small: true)
                 }
                 MiniComposer(draft: $draft)
@@ -55,6 +56,7 @@ struct MiniChat: View {
         .environment(\.glassOnly, true)
         .environment(\.allowsMath, false)
         .ignoresSafeArea()
+        .modifier(HostAutoConfirmation())
         .fileImporter(isPresented: Bindable(model).choosingFolder, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { Task { await model.attach(urls) } }
         }
@@ -207,7 +209,8 @@ private struct MiniFolderButton: View {
             if model.folders.isEmpty {
                 Button { model.choosingFolder = true } label: { label(String(localized: "Folder")) }
                     .buttonStyle(Squish())
-                    .help("Let Kuri work in a folder: it's mounted in the sandbox at /work")
+                    .help(model.shellMode.isHost ? "Let Kuri work in a folder: commands start in the first one"
+                                                 : "Let Kuri work in a folder: it's mounted in the sandbox at /work")
             } else {
                 Menu {
                     ForEach(model.folders, id: \.path) { folder in
@@ -221,7 +224,7 @@ private struct MiniFolderButton: View {
                 .menuStyle(.button)
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
-                .fixedSize()
+                .fixedSize(horizontal: false, vertical: true)
                 .help(model.folders.map(\.path).joined(separator: "\n"))
             }
         }

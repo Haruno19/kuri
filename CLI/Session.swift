@@ -30,6 +30,7 @@ final class Session {
     static let argumentsShown = 240
     /// How many conversations `/chat` lists, most recent first.
     static let chatRows = 15
+    static let modeUsage = "Usage: /mode sandbox, /mode host, /mode host auto"
     static let chatUsage = "Usage: /chat [ls], /chat open <id>, /chat delete <id>"
     /// How often typing `/model` asks the providers again what they serve.
     static let modelsAskedEvery: Duration = .seconds(10)
@@ -60,6 +61,9 @@ final class Session {
     /// For the conversation made on the first message.
     private var newModel: ModelRef?
     private var newFolders: [ConversationFolder] = []
+    /// Where commands run (decision 0029): the open conversation's, or the
+    /// one's to be made. A new session is always in the sandbox.
+    private var mode = ShellMode.sandbox
     private var notes: [String] = []
 
     private var running = false
@@ -401,6 +405,7 @@ final class Session {
         if let conversation { return conversation.id }
         let created = try await engine.newConversation(model: newModel)
         if !newFolders.isEmpty { try await engine.setFolders(newFolders, for: created.id) }
+        if mode.isHost { try await engine.setShellMode(mode, for: created.id) }
         conversation = created
         return created.id
     }
@@ -444,6 +449,11 @@ final class Session {
             request = nil
             editor?.finish()
             stopListening()
+        case .shellModeChanged(let id, let changed) where id == ours && changed != mode:
+            // Not by `/mode`, which sets it first: the engine took it back.
+            mode = changed
+            note("Commands run in the sandbox again: nothing was asked here for a while.")
+            if !running, request == nil, deleting == nil { showPrompt() }
         case .modelFallback(let id, let from, let to, let reason) where id == ours:
             note("\(from) failed (\(reason)); \(to) takes over.")
         case .compacting(let id, let on) where id == ours && running:
@@ -508,7 +518,7 @@ final class Session {
         case "shell":
             let command = arguments["command"]?.stringValue ?? ""
             let lines = command.split(whereSeparator: \.isNewline)
-            line = activity.style("$", .dim) + " " + (lines.first.map(String.init) ?? "") + (lines.count > 1 ? activity.style(" …", .dim) : "")
+            line = activity.style("$", .dim) + " " + (lines.first.map { String($0).showingInvisibles } ?? "") + (lines.count > 1 ? activity.style(" …", .dim) : "")
         case "tasklist":
             let entries = TaskListTool.entries(fromArguments: call.arguments) ?? []
             begin(.activity, on: activity)
@@ -696,10 +706,14 @@ final class Session {
     }
 
     private func describe(_ approval: ApprovalRequest) -> String {
-        var arguments = approval.arguments
+        if let hostCommand = approval.hostCommand {
+            return "running `\(hostCommand.command.showingInvisibles)` on your Mac, in "
+                + (hostCommand.isScratch ? "the conversation's scratch folder" : Folders.display(hostCommand.folder))
+        }
+        var arguments = approval.arguments.showingInvisibles
         if approval.tool == "shell",
-           let command = (try? JSONDecoder().decode(JSONValue.self, from: Data(arguments.utf8)))?["command"]?.stringValue {
-            return "running `\(command)`"
+           let command = (try? JSONDecoder().decode(JSONValue.self, from: Data(approval.arguments.utf8)))?["command"]?.stringValue {
+            return "running `\(command.showingInvisibles)`"
         }
         if arguments.count > Self.argumentsShown { arguments = String(arguments.prefix(Self.argumentsShown)) + "…" }
         return "\(Self.toolName(approval.tool)) \(arguments)"
@@ -727,6 +741,7 @@ final class Session {
     static let commands = [
         ("/chat", "[ls|open|delete <id>]", "list the conversations, or open or delete one"),
         ("/model", "[provider/model]", "show the models, or switch to one"),
+        ("/mode", "[sandbox|host [auto]]", "show where commands run, or switch: the sandbox, or your Mac"),
         ("/folders", "[add|remove <path>]", "show the attached folders, or change them"),
         ("/context", "", "show what fills the context window"),
         ("/shell", "<command>", "run a command in your shell, in this folder"),
@@ -772,11 +787,14 @@ final class Session {
                     newModel = previous.model
                 }
                 conversation = nil
-                note("New conversation.")
+                note(mode.isHost ? "New conversation, with commands in the sandbox again." : "New conversation.")
+                mode = .sandbox
             case "/chat":
                 try await chat(argument)
             case "/model":
                 try await model(argument)
+            case "/mode":
+                try await mode(argument)
             case "/context":
                 try await context()
             case "/folders":
@@ -825,6 +843,54 @@ final class Session {
         note("Model: \(model)")
     }
 
+    /// Shows where commands run, or switches. Typing it whole is the
+    /// confirmation that running on the Mac without asking takes in the app.
+    private func mode(_ argument: String?) async throws {
+        guard let argument else {
+            begin(.activity, on: answer)
+            let column = (ShellMode.allCases.map(\.rawValue.count).max() ?? 0) + 3
+            for listed in ShellMode.allCases {
+                let name = listed.rawValue
+                let summary = String(repeating: " ", count: column - name.count) + Self.summary(of: listed)
+                answer.line((listed == mode ? answer.style("● \(name)", .bold) : answer.style("○", .dim) + " \(name)")
+                            + answer.style(summary, .dim))
+            }
+            return
+        }
+        let words = argument.lowercased().split(separator: " ").joined(separator: " ")
+        guard let chosen = ShellMode(rawValue: words) else { throw UsageError(message: Self.modeUsage) }
+        guard !running else { throw UsageError(message: "Stop this turn first (Ctrl-C).") }
+        let previous = mode
+        mode = chosen
+        if let conversation {
+            do {
+                try await engine.setShellMode(chosen, for: conversation.id)
+            } catch {
+                mode = previous
+                throw error
+            }
+        }
+        switch chosen {
+        case .sandbox: note("Commands run in the sandbox.")
+        case .host: note("Commands run on your Mac, as you, and ask first. /mode sandbox goes back.")
+        case .hostAuto: note("Commands run on your Mac, as you, without asking. /mode sandbox goes back.")
+        }
+        if chosen.isHost, try await currentFolders().contains(where: \.readOnly) {
+            note("Read-only folders aren't protected there: the model is only asked not to change them.")
+        }
+        if chosen == .sandbox, await engine.sandbox.status != .ready {
+            note("It isn't set up yet: kuri sandbox setup does it.")
+        }
+    }
+
+    static func summary(of mode: ShellMode) -> String {
+        switch mode {
+        case .sandbox: "in a Linux VM that sees only the attached folders, with no network"
+        case .host: "on your Mac, as you, asking before each command"
+        case .hostAuto: "on your Mac, as you, without asking"
+        }
+    }
+
     /// Lists the conversations, or opens or deletes one, by the start of
     /// its id as `-r` takes them.
     private func chat(_ argument: String?) async throws {
@@ -835,7 +901,9 @@ final class Session {
             try await listChats()
         case ("open", let prefix?):
             guard !running else { throw UsageError(message: "Stop this turn first (Ctrl-C).") }
-            conversation = try await Conversations.find(prefix, in: engine)
+            let found = try await Conversations.find(prefix, in: engine)
+            conversation = found
+            mode = await engine.shellMode(of: found.id)
             newModel = nil
             newFolders = []
             notes = []
@@ -888,6 +956,7 @@ final class Session {
             conversation = nil
             newFolders = folders
             newModel = deleted.model
+            mode = .sandbox
         }
         note("Deleted “\(Conversations.title(of: deleted))”.")
     }
@@ -895,12 +964,13 @@ final class Session {
     // MARK: Suggestions
 
     /// Conversations after `/chat open` and `/chat delete`, models after
-    /// `/model`, from what the session holds.
+    /// `/model`, modes after `/mode`, from what the session holds.
     private func suggestions(for line: String) -> [LineEditor.Suggestion] {
         if line.hasPrefix("/model ") {
             askForModels()
             return Suggestions.model(line, among: knownModels, default: defaultModel)
         }
+        if line.hasPrefix("/mode ") { return Suggestions.mode(line) }
         return Suggestions.chat(line, among: recentConversations)
     }
 
@@ -1110,7 +1180,9 @@ final class Session {
         guard !oneTurn, typing, !done, !running, deleting == nil else { return }
         answer.blankLine()
         lastBlock = nil
-        listen(LineEditor.Prompt(text: "› ", styled: answer.style("›", .bold) + " "), commands: true)
+        // On the Mac the prompt says so, every time.
+        let place = mode.isHost ? mode.rawValue + " " : ""
+        listen(LineEditor.Prompt(text: place + "› ", styled: answer.style(place, .accent) + answer.style("›", .bold) + " "), commands: true)
     }
 
     /// Waits for a line after `prompt`: in the line editor, or, when it

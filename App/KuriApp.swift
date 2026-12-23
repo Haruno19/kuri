@@ -148,6 +148,9 @@ private struct ChatCommands: View {
         }
         .keyboardShortcut("o", modifiers: [.command, .shift])
         .disabled(!ready)
+        // The new-chat page's too, for the chat it will start.
+        Menu("Run Commands") { ShellModeItems(model: model) }
+            .disabled(!ready)
         Button("Compact Chat") { Task { await model.compactSelected() } }
             .disabled(!chosen || model.isSelectedBusy)
         Divider()

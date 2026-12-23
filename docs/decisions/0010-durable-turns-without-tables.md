@@ -10,5 +10,5 @@ While a tool waits for the user, the turn's status is `awaiting_input`. Nothing 
 
 ## Consequences
 - No table to keep consistent with the items.
-- Policies are re-evaluated on resume (an approval may no longer be needed).
+- Policies are re-evaluated on resume (an approval may no longer be needed). *Amended by [0029](0029-commands-on-the-mac.md): a turn on the user's Mac is never resumed, for this very reason.*
 - The app must subscribe to events before resuming, or it misses the re-asked requests.

@@ -26,6 +26,10 @@ public struct ToolInfo: Sendable, Hashable, Identifiable {
 ///
 /// Built-in tools are registered once; MCP tools come and go as servers
 /// connect and disconnect, which is why this is an actor.
+///
+/// Every conversation shares it. A conversation with a tool of its own (the
+/// shell, once the user switched it to their Mac) passes it as `own`: it
+/// takes the place of the registry's tool of that name, for that caller only.
 public actor ToolRegistry {
     private struct Entry {
         let tool: any Tool
@@ -79,16 +83,18 @@ public actor ToolRegistry {
         notify()
     }
 
-    public func tool(named name: String) -> (any Tool)? {
-        entries[name]?.tool
+    public func tool(named name: String, own: [any Tool] = []) -> (any Tool)? {
+        own.first { $0.spec.name == name } ?? entries[name]?.tool
     }
 
     /// Specs for every tool the model may see, in a stable order.
     /// Denied tools are left out entirely.
-    public func specs() -> [ToolSpec] {
-        entries.values
-            .filter { policy(for: $0.tool) != .deny }
-            .map(\.tool.spec)
+    public func specs(own: [any Tool] = []) -> [ToolSpec] {
+        let replaced = Set(own.map(\.spec.name))
+        let shared = entries.values.map(\.tool).filter { !replaced.contains($0.spec.name) }
+        return (shared + own)
+            .filter { policy(for: $0) != .deny }
+            .map(\.spec)
             .sorted { $0.name < $1.name }
     }
 
@@ -100,8 +106,11 @@ public actor ToolRegistry {
     }
 
     /// An exact name wins over globs; among globs, the longest pattern wins.
+    /// What the user picked for the conversation wins over both, unless they
+    /// deny the tool.
     public func policy(for tool: any Tool) -> ToolPolicy {
-        Self.resolve(tool.spec.name, in: policies) ?? tool.defaultPolicy
+        let policy = Self.resolve(tool.spec.name, in: policies) ?? tool.defaultPolicy
+        return policy == .deny ? policy : tool.chosenPolicy ?? policy
     }
 
     static func resolve(_ name: String, in policies: [String: ToolPolicy]) -> ToolPolicy? {

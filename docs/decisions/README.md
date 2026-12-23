@@ -34,3 +34,4 @@ To change one, write a new record that supersedes it, and mark the old one *Supe
 | [0026](0026-reply-blocks.md) | Key figures and charts as fenced blocks of JSON, drawn natively |
 | [0027](0027-releases.md) | Releases are a disk image made by one script, ad-hoc signed until there's a Developer ID |
 | [0028](0028-command-line-client.md) | A command-line client in the app's bundle, one engine at a time |
+| [0029](0029-commands-on-the-mac.md) | Commands on the Mac are a mode the user switches to (amends 0004, 0005, 0009, 0010, 0012, 0028) |

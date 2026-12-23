@@ -6,7 +6,7 @@
 
 A lightweight, macOS native, human-designed & Claude-coded app for working with language models, that can chat, think, and act on your files from a sandbox.
 
-Kuri runs offline with local models, talks to any hosted provider when you want it to, discovers MCP servers at runtime, and runs the model's commands inside a lightweight Linux VM. 
+Kuri runs offline with local models, talks to any hosted provider when you want it to, discovers MCP servers at runtime, and runs the model's commands inside a lightweight Linux VM, or on your Mac when you switch a chat there. 
 
 <p align="center">
   <img height="320" alt="Main window" src="docs/images/main-window.png" />
@@ -60,7 +60,7 @@ Kuri also ships `kuri`, a command-line client, inside the app. Homebrew links it
 sudo ln -sf /Applications/Kuri.app/Contents/Helpers/kuri /usr/local/bin/kuri
 ```
 
-`kuri` starts a session in the current folder, `kuri -p "…"` answers once and exits (piped input joins the prompt), `-c` continues this folder's latest conversation and `-r` picks an older one; `kuri --help` has the rest. In a session, `/help` lists the commands: `/chat` lists, opens and deletes conversations, and while `/chat open`, `/chat delete` or `/model` is typed the matching conversations or models show under the line, Tab or Return putting one in. It uses the same configuration and conversations as the app, so set up providers and keys in the app first. One runs at a time: start one while the other is open and it offers to quit the other.
+`kuri` starts a session in the current folder, `kuri -p "…"` answers once and exits (piped input joins the prompt), `-c` continues this folder's latest conversation and `-r` picks an older one; `kuri --help` has the rest. In a session, `/help` lists the commands: `/chat` lists, opens and deletes conversations, `/mode` says whether commands run in the sandbox or on your Mac, and while `/chat open`, `/chat delete`, `/model` or `/mode` is typed what matches shows under the line, Tab or Return putting it in. It uses the same configuration and conversations as the app, so set up providers and keys in the app first. One runs at a time: start one while the other is open and it offers to quit the other.
 
 ## Architecture
 
@@ -95,13 +95,13 @@ sudo ln -sf /Applications/Kuri.app/Contents/Helpers/kuri /usr/local/bin/kuri
 | Module | Responsibility | Depends on |
 |---|---|---|
 | `KuriCore` | `Item`, `Message`, `ToolCall`, `ToolSpec`, `InferenceEvent`, `Usage`, `ModelRef`, `JSONValue` | — |
-| `KuriConfig` | Resolves `~/.config/kuri` and locks it (one engine at a time), loads and watches `config.json` / `mcp.json`, edits `config.json` for the UI, resolves secrets from the Keychain or the environment and keeps API keys in the Keychain | Core |
+| `KuriConfig` | Resolves `~/.config/kuri` and locks it (one engine at a time), loads and watches `config.json` / `mcp.json`, edits `config.json` for the UI, resolves secrets from the Keychain or the environment and keeps API keys in the Keychain, asks the login shell for its `PATH` | Core |
 | `KuriStore` | SQLite wrapper, migrations, conversations, turns, items, full-text search, memories | Core |
 | `KuriInference` | `InferenceProvider` protocol, SSE parser, one adapter per wire format, model discovery | Core, Config |
 | `KuriTools` | `Tool` protocol, `ToolRegistry`, permission policy, built-in tools | Core, Store |
 | `KuriAgent` | `Engine` facade, `TurnRunner` (the agent loop), `InteractionBroker` (clarify/approval), event broadcasting, `RepositoryStatus` (git status for the inspector) | all of the above |
 | `KuriMCP` | MCP connections on the official Swift SDK: config diffing, discovery, process transport, MCP tools as `Tool`s | Core, Config, Tools |
-| `KuriSandbox` | Linux containers on Apple's Containerization: setup, one VM per conversation, mounts; the `shell` tool | Core, Config, Tools |
+| `KuriSandbox` | Linux containers on Apple's Containerization: setup, one VM per conversation, mounts; the `shell` tool, there or on the Mac | Core, Config, Tools |
 
 Dependencies point one way: down towards `KuriCore`. Nothing in the package imports SwiftUI.
 
@@ -127,7 +127,7 @@ Every tool implements `Tool`: a spec (name, description, JSON Schema), a default
 | `tasklist` | Write the current plan (the whole list each call) | allow |
 | `memory` | Add, update or remove long-term memories, in one batched call | allow |
 | `conversation_search` | Full-text search over past conversations, or this one | allow |
-| `shell` | Run a command in the conversation's Linux container, from `/work` | allow (it's sandboxed) |
+| `shell` | Run a command in the conversation's Linux container, from `/work`, or on your Mac if you switch the chat there | allow in the sandbox; on your Mac it asks each time, unless you choose otherwise |
 | MCP tools | Discovered at runtime, named `<server>__<tool>` | allow if the server marks them read-only, else ask |
 
 Policies (`allow`, `ask`, `deny`) can be set per tool in `config.json` and per MCP server in `mcp.json`. There are no file tools and no artifacts: the shell lists, reads, searches and writes files, and a file the model creates is just a file. See [docs/design.md](docs/design.md#tools).

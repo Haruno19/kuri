@@ -49,6 +49,14 @@ public actor Engine {
     private var queues: [UUID: [QueuedMessage]] = [:]
     /// The user's task list edits waiting for a running turn's next step.
     private var pendingTaskLists: [UUID: [TaskListTool.Entry]] = [:]
+    /// Conversations the user switched to their Mac (decision 0029); the
+    /// rest are in the sandbox. In memory only, so none is after a relaunch.
+    public private(set) var shellModes: [UUID: ShellMode] = [:]
+    /// How long a conversation stays on the Mac without a turn. Kuri can
+    /// run in the menu bar for weeks: a chat opened days later shouldn't
+    /// still have the access it was given for something else.
+    var hostIdle: Duration = .seconds(60 * 60)
+    private var hostChecks: [UUID: Task<Void, Never>] = [:]
     private var watcher: Task<Void, Never>?
 
     /// Opens `~/.config/kuri` (creating it on first launch), loads the
@@ -117,6 +125,7 @@ public actor Engine {
         discovery?.cancel()
         for task in running.values { task.cancel() }
         for task in titling.values { task.cancel() }
+        for task in hostChecks.values { task.cancel() }
         await mcp.shutdown()
         await sandbox.stopAll()
         lock?.release()
@@ -286,12 +295,61 @@ public actor Engine {
     private func syncShellTool(_ status: SandboxStatus) async {
         if status == .ready {
             if await registry.tool(named: ShellTool.name) == nil {
-                await registry.register(ShellTool(sandbox: sandbox, scratch: { [home] in home.scratchFolder(for: $0) }),
-                                        source: .builtIn)
+                await registry.register(shell(.sandbox), source: .builtIn)
             }
         } else if await registry.tool(named: ShellTool.name) != nil {
             await registry.removeAll(named: ShellTool.name)
         }
+    }
+
+    private func shell(_ mode: ShellMode) -> ShellTool {
+        ShellTool(sandbox: sandbox, scratch: { [home] in home.scratchFolder(for: $0) }, mode: mode)
+    }
+
+    /// The shell on the user's Mac takes the place of the sandbox's, and
+    /// needs no image: it's there whether or not the sandbox is set up.
+    private func ownTools(_ mode: ShellMode) -> [any Tool] {
+        mode.isHost ? [shell(mode)] : []
+    }
+
+    /// Where a conversation's shell commands run.
+    public func shellMode(of conversationID: UUID) -> ShellMode {
+        shellModes[conversationID] ?? .sandbox
+    }
+
+    /// Switches where a conversation's shell commands run. Only the user
+    /// does this, never a tool, and only between turns, so an approval
+    /// always says where its command runs.
+    public func setShellMode(_ mode: ShellMode, for conversationID: UUID) throws {
+        guard running[conversationID] == nil else {
+            throw KuriError.provider("Switch once this turn is over, or stop it first.")
+        }
+        changeShellMode(mode, of: conversationID)
+    }
+
+    private func changeShellMode(_ mode: ShellMode, of conversationID: UUID) {
+        guard mode != shellMode(of: conversationID) else { return }
+        shellModes[conversationID] = mode.isHost ? mode : nil
+        broadcaster.emit(.shellModeChanged(conversationID: conversationID, mode))
+        watchHostIdle(conversationID)
+    }
+
+    /// Starts counting `hostIdle` again, from a switch or a turn's end.
+    private func watchHostIdle(_ conversationID: UUID) {
+        hostChecks.removeValue(forKey: conversationID)?.cancel()
+        guard shellMode(of: conversationID).isHost else { return }
+        hostChecks[conversationID] = Task { [weak self, hostIdle] in
+            // Counts the time the Mac sleeps too.
+            try? await Task.sleep(for: hostIdle, clock: .continuous)
+            guard !Task.isCancelled else { return }
+            await self?.leaveHost(conversationID)
+        }
+    }
+
+    private func leaveHost(_ conversationID: UUID) {
+        // A turn is running: its end starts the count again.
+        guard running[conversationID] == nil else { return }
+        changeShellMode(.sandbox, of: conversationID)
     }
 
     public func folders(of conversationID: UUID) async throws -> [ConversationFolder] {
@@ -351,6 +409,8 @@ public actor Engine {
     public func delete(_ conversationID: UUID) async throws {
         cancel(conversationID)
         await sandbox.stop(conversationID)
+        shellModes[conversationID] = nil
+        hostChecks.removeValue(forKey: conversationID)?.cancel()
         try? FileManager.default.removeItem(at: home.scratchFolder(for: conversationID))
         try await store.deleteConversation(conversationID)
         broadcaster.emit(.conversationDeleted(conversationID))
@@ -506,16 +566,18 @@ public actor Engine {
         let folders = try await store.folders(of: conversation.id)
         let mounts = SandboxMounts.plan(folders: folders, scratch: home.scratchFolder(for: conversation.id))
         let memories = try await store.memories()
+        let mode = shellMode(of: conversation.id)
+        let ownTools = ownTools(mode)
         func choice(_ model: ModelRef, _ provider: any InferenceProvider) async -> ModelChoice {
             let modelConfig = config.modelConfig(for: model)
-            let toolNames = provider.supportsTools ? Set(await registry.specs().map(\.name)) : []
+            let toolNames = provider.supportsTools ? Set(await registry.specs(own: ownTools).map(\.name)) : []
             return ModelChoice(
                 model: model, provider: provider,
                 modelConfig: ModelConfigSnapshot(maxOutputTokens: modelConfig?.maxOutputTokens,
                                                  reasoningEffort: modelConfig?.reasoningEffort,
                                                  contextWindow: config.contextWindow(for: model)),
                 instructions: Instructions.build(conversation: conversation, folders: folders, mounts: mounts,
-                                                 image: SandboxSettings(config.sandbox).image,
+                                                 mode: mode, image: SandboxSettings(config.sandbox).image,
                                                  memories: memories, tools: toolNames,
                                                  blocks: provider.supportsTools ? blocks : []),
                 useTools: provider.supportsTools)
@@ -527,6 +589,11 @@ public actor Engine {
             guard let fallbackProvider = try? self.provider(for: ref) else { continue }
             fallbacks.append(await choice(ref, fallbackProvider))
         }
+        // Switched while this was put together: start over, so the turn runs
+        // where the user's last word says.
+        guard mode == shellMode(of: conversation.id) else {
+            return try await startRunner(for: turn, in: conversation, provider: provider, resuming: resuming)
+        }
         var limits = limits
         limits.compactionThreshold = config.compactionThreshold
         let runner = TurnRunner(
@@ -537,6 +604,7 @@ public actor Engine {
             instructions: primary.instructions,
             folders: folders,
             registry: registry,
+            ownTools: ownTools,
             store: store,
             interaction: broker,
             limits: limits,
@@ -545,6 +613,7 @@ public actor Engine {
             takeTaskList: { [weak self] in await self?.takeTaskList(conversation.id) },
             useTools: primary.useTools,
             fallbacks: fallbacks,
+            survivesRelaunch: !mode.isHost,
             emit: { [broadcaster] event in
                 broadcaster.emit(event)
                 if case .toolFinished(_, let call, let output) = event, call.name == MemoryTool().spec.name,
@@ -565,6 +634,7 @@ public actor Engine {
     /// too late to join (or queued before Stop: probably a redirection).
     private func turnEnded(_ conversationID: UUID) async {
         running[conversationID] = nil
+        watchHostIdle(conversationID)
         // An edit made after the turn's last step.
         if let entries = takeTaskList(conversationID) {
             try? await editTaskList(entries, in: conversationID)
@@ -701,11 +771,12 @@ public actor Engine {
         let model = conversation.model ?? config.defaultModel
         let folders = try await store.folders(of: conversationID)
         let usesTools = model.flatMap { try? provider(for: $0) }?.supportsTools ?? true
-        let tools = usesTools ? await registry.specs() : []
+        let mode = shellMode(of: conversationID)
+        let tools = usesTools ? await registry.specs(own: ownTools(mode)) : []
         let instructions = Instructions.build(
             conversation: conversation, folders: folders,
             mounts: SandboxMounts.plan(folders: folders, scratch: home.scratchFolder(for: conversationID)),
-            image: SandboxSettings(config.sandbox).image,
+            mode: mode, image: SandboxSettings(config.sandbox).image,
             memories: try await store.memories(), tools: Set(tools.map(\.name)),
             blocks: usesTools ? blocks : [])
         let history = TurnRunner.history(from: items)

@@ -1,6 +1,7 @@
 import Foundation
 import KuriCore
 import KuriInference
+import KuriSandbox
 import KuriStore
 import KuriTools
 
@@ -34,6 +35,10 @@ struct TurnRunner {
     let instructions: String
     let folders: [ConversationFolder]
     let registry: ToolRegistry
+    /// The conversation's own tools, in place of the registry's by the same
+    /// names: the shell, while it's on the user's Mac. Taken once, so a turn
+    /// ends where it started.
+    var ownTools: [any Tool] = []
     let store: Store
     let interaction: any UserInteraction
     let limits: TurnLimits
@@ -50,6 +55,10 @@ struct TurnRunner {
     /// Models to try, in order, when a request fails before producing
     /// anything. Once one takes over, it keeps the rest of the turn.
     var fallbacks: [ModelChoice] = []
+    /// Whether a relaunch picks the turn up if Kuri quits while it waits for
+    /// the user. Not on their Mac: the relaunch is back in the sandbox,
+    /// where a command they hadn't approved would run without asking.
+    var survivesRelaunch = true
     let emit: @Sendable (EngineEvent) -> Void
 
     /// - Parameter resuming: The turn was waiting for the user when Kuri
@@ -76,7 +85,7 @@ struct TurnRunner {
 
     private func loop(usage: inout Usage, resuming: Bool) async throws -> StopReason {
         var callCounts: [String: Int] = [:]
-        let interaction = TurnInteraction(base: interaction, store: store, turnID: turn.id)
+        let interaction = TurnInteraction(base: interaction, store: store, turnID: turn.id, marksWaiting: survivesRelaunch)
 
         if resuming {
             let pending = Self.unansweredCalls(in: try await store.items(of: conversationID), turnID: turn.id)
@@ -192,7 +201,7 @@ struct TurnRunner {
             model: choice.model.model,
             instructions: choice.instructions,
             items: Self.history(from: items),
-            tools: choice.useTools ? await registry.specs() : [],
+            tools: choice.useTools ? await registry.specs(own: ownTools) : [],
             maxOutputTokens: choice.modelConfig.maxOutputTokens,
             reasoningEffort: choice.modelConfig.reasoningEffort)
     }
@@ -240,7 +249,7 @@ struct TurnRunner {
     }
 
     private func runsInParallel(_ call: ToolCall) async -> Bool {
-        guard let tool = await registry.tool(named: call.name), tool.isReadOnly else { return false }
+        guard let tool = await registry.tool(named: call.name, own: ownTools), tool.isReadOnly else { return false }
         return await registry.policy(for: tool) == .allow
     }
 
@@ -251,7 +260,7 @@ struct TurnRunner {
     }
 
     private func execute(_ call: ToolCall, repeatCount: Int, interaction: TurnInteraction) async -> ToolOutput {
-        guard let tool = await registry.tool(named: call.name) else {
+        guard let tool = await registry.tool(named: call.name, own: ownTools) else {
             return .error("There is no tool named “\(call.name)”.")
         }
         if repeatCount > limits.maxIdenticalCalls {
@@ -262,8 +271,11 @@ struct TurnRunner {
             case .deny:
                 return .error("The user's settings don't allow this tool.")
             case .ask:
+                let hostCommand = (tool as? ShellTool)?.hostCommand(arguments: Data(call.arguments.utf8), folders: folders,
+                                                                    conversationID: conversationID)
                 let approved = try await interaction.approve(ApprovalRequest(
-                    conversationID: conversationID, callID: call.id, tool: call.name, arguments: call.arguments))
+                    conversationID: conversationID, callID: call.id, tool: call.name, arguments: call.arguments,
+                    hostCommand: hostCommand))
                 if !approved { return .error("The user declined this call.") }
             case .allow:
                 break
@@ -363,6 +375,9 @@ struct TurnInteraction: UserInteraction {
     let base: any UserInteraction
     let store: Store
     let turnID: UUID
+    /// False for a turn a relaunch shouldn't resume: it stays `running`, so
+    /// recovery marks it interrupted like any other cut short.
+    var marksWaiting = true
 
     func clarify(_ request: ClarifyRequest) async throws -> [String: String] {
         try await waiting { try await base.clarify(request) }
@@ -373,6 +388,7 @@ struct TurnInteraction: UserInteraction {
     }
 
     private func waiting<T: Sendable>(_ ask: () async throws -> T) async throws -> T {
+        guard marksWaiting else { return try await ask() }
         try await store.setTurnStatus(turnID, .awaitingInput)
         let answer = try await ask()
         try await store.setTurnStatus(turnID, .running)

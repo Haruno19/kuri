@@ -52,3 +52,12 @@ import Testing
         #expect(a.jsonString() == b.jsonString())
     }
 }
+
+@Suite struct InvisiblesTests {
+    /// What the user approves reads as what runs.
+    @Test func hiddenCharactersAreWrittenOut() {
+        #expect("echo \u{1B}[2Khi\r".showingInvisibles == #"echo \u{1b}[2Khi\u{d}"#)
+        #expect("ls \u{202E}txt.exe".showingInvisibles == #"ls \u{202e}txt.exe"#)
+        #expect("perché 栗 🌰 a\tb\nc".showingInvisibles == "perché 栗 🌰 a\tb\nc")
+    }
+}

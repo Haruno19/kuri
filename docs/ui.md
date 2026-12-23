@@ -40,6 +40,7 @@ The brief for the redesign. Every app change is checked against it. Directions a
 - **User messages**: full width, aligned left, in rich, heavy, 3D-feeling cards (layered fill, top highlight, darker lower edge, contact and ambient shadows).
 - **Model replies**: serif, directly on the surface, no bubble.
 - **Composer**: glass, slightly tinted, with a shadow so it sits above the surface. The transcript frosts and fades where it meets the window's top edge and again behind the composer, rising a little above it. The model selector and the other controls blend into the composer surface (no boxes of their own); only send/stop is a distinct button.
+- **Where commands run** ([decision 0029](decisions/0029-commands-on-the-mac.md)): a menu on the composer's left, after the folder button. As loud as it needs to be: a grey icon in the sandbox; *On your Mac* in the accent; *On your Mac, without asking* filled in too, after a dialog that says what it means. The label is never cut short (a long model name is) and doesn't dim during a turn. A command waiting for a yes shows whole, in mono, above the composer.
 
 ## UI roadmap
 

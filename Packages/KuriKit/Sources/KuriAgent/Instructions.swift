@@ -1,6 +1,7 @@
 import Foundation
 import KuriSandbox
 import KuriStore
+import KuriTools
 
 /// Fenced blocks of JSON a client draws natively instead of as code
 /// (decision 0026). The client says which it draws; the instructions
@@ -23,6 +24,7 @@ enum Instructions {
         conversation: Conversation,
         folders: [ConversationFolder],
         mounts: [SandboxMount] = [],
+        mode: ShellMode = .sandbox,
         image: String? = nil,
         memories: [Memory],
         tools: Set<String>,
@@ -41,7 +43,7 @@ enum Instructions {
         sections.append("Today is \(now.formatted(.dateTime.weekday(.wide).day().month(.wide).year())).")
 
         if tools.contains("shell") {
-            sections.append(workspace(mounts, image: image))
+            sections.append(mode.isHost ? hostWorkspace(mounts, mode: mode) : workspace(mounts, image: image))
         } else if !folders.isEmpty {
             let list = folders.map { "- \($0.path)\($0.readOnly ? " (read-only)" : "")" }.joined(separator: "\n")
             sections.append("""
@@ -110,5 +112,25 @@ enum Instructions {
         let list = mounts.map { "- \($0.guestPath) is \($0.hostPath) on the user's Mac\($0.readOnly ? " (read-only)" : "")" }
             .joined(separator: "\n")
         return intro + " The user's folders are mounted there, and changes you make are made to their files:\n" + list
+    }
+
+    /// Where things are on the user's Mac, for the `shell` tool once they
+    /// switched it there. A mount's host path is the folder as it really is.
+    static func hostWorkspace(_ mounts: [SandboxMount], mode: ShellMode) -> String {
+        let start = mounts.first?.hostPath ?? ""
+        let approval = mode == .hostAuto
+            ? "Commands run right away: the user doesn't see them first."
+            : "The user approves each command before it runs."
+        let intro = """
+            Your `shell` tool runs commands on the user's Mac, as the user, with their programs and network access, \
+            starting in \(start). \(approval) Changes are made to their real files and can't be undone, so prefer \
+            commands that are safe to repeat.
+            """
+        if let scratch = mounts.first, mounts.count == 1, scratch.isScratch {
+            return intro + " \(start) is a scratch folder for this conversation: the user hasn't attached a folder of theirs. Files you create there persist, and the user can open them."
+        }
+        let list = mounts.map { "- \($0.hostPath)\($0.readOnly ? " (read-only: don't change anything in it)" : "")" }
+            .joined(separator: "\n")
+        return intro + " The folders the user attached to this conversation:\n" + list
     }
 }

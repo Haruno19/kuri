@@ -19,6 +19,17 @@ import Testing
         #expect(try await store.conversations().map(\.id) == [conversation.id])
     }
 
+    /// Commands on the Mac start in the first folder attached.
+    @Test func foldersKeepTheOrderTheyWereAttachedIn() async throws {
+        let store = try Store(url: nil)
+        let conversation = Conversation()
+        try await store.createConversation(conversation)
+        for paths in [["/z", "/a"], ["/z", "/a", "/m"], ["/m", "/z"]] {
+            try await store.setFolders(paths.map { ConversationFolder(path: $0) }, of: conversation.id)
+            #expect(try await store.folders(of: conversation.id).map(\.path) == paths)
+        }
+    }
+
     @Test func appendsItemsInOrderAndSearchesThem() async throws {
         let store = try Store(url: nil)
         let conversation = Conversation(title: "Build")

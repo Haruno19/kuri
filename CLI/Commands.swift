@@ -3,6 +3,7 @@ import KuriAgent
 import KuriCore
 import KuriSandbox
 import KuriStore
+import KuriTools
 
 /// `kuri models` and `kuri sandbox`.
 enum Commands {
@@ -184,6 +185,15 @@ enum Suggestions {
                 LineEditor.Suggestion(line: "/model \(model)", title: model.description,
                                       detail: model == defaultModel ? "default" : "")
             }
+    }
+
+    /// While `/mode` is typed: the modes that start with what follows.
+    static func mode(_ line: String) -> [LineEditor.Suggestion] {
+        guard line.hasPrefix("/mode ") else { return [] }
+        let query = line.dropFirst("/mode ".count).lowercased()
+        return ShellMode.allCases.filter { $0.rawValue.hasPrefix(query) }.map { mode in
+            LineEditor.Suggestion(line: "/mode \(mode.rawValue)", title: mode.rawValue, detail: Session.summary(of: mode))
+        }
     }
 }
 

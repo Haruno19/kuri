@@ -11,4 +11,4 @@ Kuri isn't sandboxed. It's distributed outside the Mac App Store (Developer ID, 
 ## Consequences
 - MCP servers and the sandbox work as users expect.
 - No Mac App Store distribution.
-- Kuri is responsible for its own boundaries: the VM, the policies, and never running model-chosen commands on the host.
+- Kuri is responsible for its own boundaries: the VM, the policies, and never running model-chosen commands on the host. *Amended by [0029](0029-commands-on-the-mac.md): unless the user switches a chat to their Mac.*

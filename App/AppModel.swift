@@ -36,7 +36,13 @@ final class AppModel {
 
     private(set) var conversations: [Conversation] = []
     var selection: UUID? {
-        didSet { if selection != oldValue { Task { await loadSelection() } } }
+        didSet {
+            guard selection != oldValue else { return }
+            // Neither is carried over to another chat.
+            draftShellMode = .sandbox
+            confirmingHostAuto = false
+            Task { await loadSelection() }
+        }
     }
 
     /// The conversation `items` and the turns belong to. It changes only
@@ -77,6 +83,12 @@ final class AppModel {
     private(set) var liveOutput: [String: String] = [:]
     /// Conversations whose sandbox container is up.
     private(set) var sandboxUp: Set<UUID> = []
+    /// Where each chat's commands run, for those not in the sandbox
+    /// (decision 0029), and what the new-chat page will start with.
+    private(set) var shellModes: [UUID: ShellMode] = [:]
+    private(set) var draftShellMode = ShellMode.sandbox
+    /// Running commands on the Mac without asking waits for a yes.
+    var confirmingHostAuto = false
     /// Task lists the user edited during a turn, shown until the turn
     /// takes them at its next step.
     private(set) var pendingTasks: [UUID: [TaskListTool.Entry]] = [:]
@@ -140,15 +152,21 @@ final class AppModel {
         selection.flatMap { pendingTasks[$0] } ?? plan
     }
 
+    private var isSelectedAwaitingInput: Bool {
+        selection.map(isAwaitingInput) ?? false
+    }
+
     /// The working indicator's words: the tool in progress, or thinking.
     var workingStatus: String {
+        if isSelectedAwaitingInput { return String(localized: "Waiting for your answer") }
         guard let last = inspectorTurns.last?.steps.last, last.result == nil else { return String(localized: "Thinking") }
         return last.summary.status
     }
 
     /// The running command, if the selected conversation's turn is in one.
+    /// One waiting for the user's yes isn't running yet.
     var runningCommand: InspectorStep? {
-        guard isSelectedRunning else { return nil }
+        guard isSelectedRunning, !isSelectedAwaitingInput else { return nil }
         return inspectorTurns.last?.steps.last { $0.isShell && $0.result == nil }
     }
 
@@ -244,6 +262,7 @@ final class AppModel {
         memories = try await engine.memories()
         mcpServers = await engine.mcpServers()
         sandboxStatus = await engine.sandbox.status
+        shellModes = await engine.shellModes
         phase = .ready
         // Subscribe before resuming, so re-asked questions aren't missed.
         let events = engine.events()
@@ -273,6 +292,10 @@ final class AppModel {
                 let id = try await engine.newConversation(model: draftModel).id
                 // Before selecting it, so its first load already has them.
                 if !folders.isEmpty { try await engine.setFolders(folders, for: id) }
+                if draftShellMode.isHost {
+                    try await engine.setShellMode(draftShellMode, for: id)
+                    shellModes[id] = draftShellMode
+                }
                 selection = id
             }
             guard let id = selection else { return }
@@ -305,6 +328,37 @@ final class AppModel {
         guard let engine, var conversation = selectedConversation else { return }
         conversation.model = model
         try? await engine.update(conversation)
+    }
+
+    /// Where the selected chat's commands run, or the new chat's will.
+    var shellMode: ShellMode {
+        guard let id = selection else { return draftShellMode }
+        return shellModes[id] ?? .sandbox
+    }
+
+    /// The menus' choice. Not asking before commands on the Mac is a step
+    /// of its own, so a slip of the pointer can't take it.
+    func chooseShellMode(_ mode: ShellMode) {
+        guard mode != shellMode else { return }
+        if mode == .hostAuto {
+            confirmingHostAuto = true
+        } else {
+            Task { await setShellMode(mode) }
+        }
+    }
+
+    func setShellMode(_ mode: ShellMode) async {
+        guard let id = selection else {
+            draftShellMode = mode
+            return
+        }
+        await attempt("Couldn't change where commands run") { try await $0.setShellMode(mode, for: id) }
+    }
+
+    /// The folder commands start in on the Mac; `nil` for the chat's
+    /// scratch folder.
+    var hostFolder: String? {
+        folders.first.map { ($0.path as NSString).abbreviatingWithTildeInPath }
     }
 
     var selectedQueue: [QueuedMessage] {
@@ -582,6 +636,7 @@ final class AppModel {
 
         case .conversationDeleted(let id):
             conversations.removeAll { $0.id == id }
+            shellModes[id] = nil
             if selection == id { selection = nil }
 
         case .itemAdded(let item):
@@ -648,6 +703,10 @@ final class AppModel {
 
         case .sandboxContainer(let id, let up):
             if up { sandboxUp.insert(id) } else { sandboxUp.remove(id) }
+
+        case .shellModeChanged(let id, let mode):
+            shellModes[id] = mode.isHost ? mode : nil
+            if id == selection { Task { await refreshContextUsage() } }
 
         case .inputRequested(let request):
             inputRequests.append(request)
